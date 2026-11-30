@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.7.0] - 2026-11-30
+
+### Added
+- **Fast No-Auth VPS-to-VPS API & Queue Workflow**:
+  - Added open No-Auth endpoints `POST /api/v1/files`, `PUT /raw/{path...}` (zero-buffering streaming upload), `GET /api/v1/files` (with `?q=`, `?status=pending|done`, pagination, and aggregate stats), `GET /api/v1/files/{id}/download` & `GET /raw/{path...}` (with HTTP 206 Range resume), `PATCH /api/v1/files/{id}/status`, and `DELETE /api/v1/files/{id}` / `DELETE /raw/{path...}` (`?permanent=true`).
+  - Added `status` column (`pending` / `done`) to SQLite `files` table with automatic migration.
+  - Added built-in **VPS API** modal with one-click copy `curl` snippets.
+- **Google Drive-Inspired UI/UX Redesign & Full-Screen Lightbox Preview**:
+  - Redesigned Web Dashboard, Login, and Public Share pages in clean Google Drive Light & Dark themes with elevated `+ New` dropdown, pill search bar, rounded workspace panel, horizontal folder cards, preview-first file cards with image thumbnails, right-click context menu, collapsible right Details panel (`i`), full-window drag-and-drop overlay, and full Virtual Trash tab.
+  - Added full-screen dark Lightbox media viewer with Prev/Next navigation, keyboard shortcuts (`ArrowLeft`/`ArrowRight`, `+`/`-`, `Esc`), image zoom, smart `.mov`/media MIME streaming, and in-browser `.heic`/`.heif` decoding fallback.
+  - Added offline local QR code generator (`GET /api/qr`) powered by `rsc.io/qr`.
+- **Production Deployment Guide (`docs/DEPLOY.md`)**:
+  - Added complete VPS deployment guide covering systemd, Cloudflare Tunnel (`cloudflared`), Caddy, Nginx, and Docker Compose sidecar setup.
+
+### Fixed
+- **MTProto Connection Stability & Transfer Reliability**:
+  - Replaced one-shot background `mgr.Run` with a self-healing persistent MTProto supervisor (`StartBackground` + `WithClient`) with exponential backoff, keepalive, `NoUpdates: true`, and manual reconnect (`POST /api/system/telegram/reconnect`).
+  - Eliminated concurrent `client.Run()` violations across snapshots, trash, and WebDAV handlers.
+  - Upgraded `SafeLimiter` to retry transient network/RPC errors alongside `FLOOD_WAIT_X`, enforced upload lock in chunk uploads, added 512 KB WebDAV chunk read-ahead caching, fixed `SetDB` after snapshot hot-restore, and reused a single MTProto connection in CLI directory uploads.
+- **Frontend UX Fixes**:
+  - Fixed recursive folder upload query parameter (`folder_id`), full nested Move folder tree (`/api/folders?all=true`), URL hash routing, upload cancel/retry/speed/ETA, OS theme detection, and XSS escaping in `share.html`.
+
 ## [1.6.0] - 2026-09-21
 
 ### Added

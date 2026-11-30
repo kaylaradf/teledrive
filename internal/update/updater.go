@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	RepoOwner = "herliansyah"
+	RepoOwner = "kaylaradf"
 	RepoName  = "teledrive"
 )
 
