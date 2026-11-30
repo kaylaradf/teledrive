@@ -1,123 +1,140 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{.FileName}} &mdash; TeleDrive Public Share</title>
-    <link rel="stylesheet" href="/static/style.css?v=2">
+    <title>{{.FileName}} &mdash; TeleDrive</title>
+    <link rel="stylesheet" href="/static/style.css?v=3">
+    <script>
+        (function() {
+            const saved = localStorage.getItem("teledrive_theme");
+            const theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+            document.documentElement.setAttribute("data-theme", theme);
+        })();
+    </script>
     <style>
         body {
             align-items: center;
-            justify-content: center;
-            padding: 24px 16px;
-            background: radial-gradient(circle at top center, rgba(79, 70, 229, 0.08) 0%, var(--bg-base) 60%);
+            padding: 28px 16px;
         }
-        .share-card {
+        .share-shell {
             background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
+            border: 1px solid var(--border-hairline);
             border-radius: var(--radius-lg);
-            padding: 32px;
+            padding: 24px 28px;
             width: 100%;
-            max-width: 760px;
-            box-shadow: var(--shadow-xl);
+            max-width: 820px;
             display: flex;
             flex-direction: column;
             gap: 20px;
         }
-        .share-top-bar {
+        .share-top {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            border-bottom: 1px solid var(--border-subtle);
-            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border-hairline);
+            padding-bottom: 14px;
         }
         .share-brand {
             display: flex;
             align-items: center;
             gap: 10px;
-            font-weight: 700;
-            font-size: 1.1rem;
-            color: var(--text-primary);
+            font-weight: 500;
+            font-size: 17px;
+        }
+        .share-pill {
+            font-size: 12px;
+            font-weight: 500;
+            padding: 3px 10px;
+            border-radius: var(--radius-pill);
+            background: var(--bg-surface-2);
+            color: var(--text-secondary);
         }
     </style>
 </head>
 <body>
-    <div class="share-card">
-        <!-- Top bar -->
-        <div class="share-top-bar">
+    <div class="share-shell">
+        <div class="share-top">
             <div class="share-brand">
-                <div class="brand-badge" style="width: 30px; height: 30px;">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" style="stroke-width: 2.5;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                </div>
+                <span class="brand-mark" style="width: 26px; height: 26px;">
+                    <svg class="icon" viewBox="0 0 24 24">
+                        <path d="M9 3h6l6 10.5L18 19H6l-3-5.5L9 3Z"/>
+                        <path d="M9 3l6 10.5H3"/>
+                        <path d="M15 3l-6 10.5L12 19"/>
+                    </svg>
+                </span>
                 <span>TeleDrive</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-                <span style="font-size: 0.775rem; background: var(--primary-light); color: var(--primary); padding: 3px 8px; border-radius: 999px; font-weight: 600;">
-                    Public Share
-                </span>
-            </div>
+            <span class="share-pill">Shared item</span>
         </div>
 
         {{if .NeedPassword}}
-        <!-- Password Form -->
-        <div style="text-align: center; padding: 24px 0;">
-            <div style="color: var(--warning); margin-bottom: 12px;">
+        <div style="text-align: center; padding: 28px 0;">
+            <div style="color: var(--accent); margin-bottom: 12px;">
                 <svg class="icon icon-xl" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             </div>
-            <h2 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 6px;">Password Protected File</h2>
-            <p style="color: var(--text-secondary); font-size: 0.875rem; margin-bottom: 24px;">
-                The owner has restricted access to this file. Please enter the password to unlock.
+            <h2 style="font-size: 18px; font-weight: 500; margin-bottom: 6px;">Password required</h2>
+            <p style="color: var(--text-secondary); font-size: 13.5px; margin-bottom: 20px;">
+                Enter the password provided by the owner to access this shared item.
             </p>
-
             {{if .Error}}
-            <div style="background: var(--danger-light); border: 1px solid var(--danger); color: var(--danger); border-radius: var(--radius-sm); padding: 10px; margin-bottom: 16px; font-size: 0.85rem; max-width: 360px; margin-left: auto; margin-right: auto;">
-                {{.Error}}
+            <div class="info-banner danger" style="max-width: 340px; margin: 0 auto 14px;">
+                <span>{{.Error}}</span>
             </div>
             {{end}}
-
-            <form method="POST" action="/s/{{.Token}}/unlock" style="max-width: 340px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px;">
+            <form method="POST" action="/s/{{.Token}}/unlock" style="max-width: 340px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px;">
                 <input type="password" name="password" class="form-input" placeholder="Enter password" required autofocus>
-                <button type="submit" class="btn btn-primary" style="width: 100%;">
-                    Unlock File
-                </button>
+                <button type="submit" class="btn btn-primary" style="width: 100%;">Unlock</button>
             </form>
         </div>
+
         {{else if .IsFolder}}
-        <!-- Shared Virtual Folder View -->
         <div>
-            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; flex-wrap: wrap;">
                 <div>
-                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-                        <svg class="icon" viewBox="0 0 24 24" style="color: #f59e0b;"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
-                        <h1 style="font-size: 1.25rem; font-weight: 700; word-break: break-all;">{{.FolderName}}</h1>
+                    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 4px;">
+                        <svg class="icon" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+                        <h1 style="font-size: 19px; font-weight: 500; word-break: break-word;">{{.FolderName}}</h1>
                     </div>
-                    <div style="color: var(--text-muted); font-size: 0.825rem;">
-                        Shared Virtual Folder &bull; Read-only Guest Access
-                    </div>
+                    <div style="color: var(--text-muted); font-size: 12.5px;">Shared folder &bull; Read-only</div>
                 </div>
-                <button class="btn btn-secondary" onclick="openShareQr()" title="Scan QR Code to share on mobile">
+                <button class="btn btn-secondary btn-sm" onclick="openShareQr()">
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>
-                    <span>QR Code</span>
+                    <span>QR code</span>
                 </button>
             </div>
 
-            <!-- Breadcrumbs -->
-            <nav id="folder-breadcrumbs" style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-bottom: 12px; padding: 6px 12px; background: var(--bg-base); border-radius: var(--radius-sm); overflow-x: auto;"></nav>
+            <nav id="folder-breadcrumbs" style="display: flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 12px; padding: 6px 12px; background: var(--bg-surface-2); border-radius: var(--radius-sm); overflow-x: auto;"></nav>
 
-            <!-- Contents Table -->
-            <div style="border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; background: var(--bg-base);">
-                <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.85rem;">
+            <div style="border: 1px solid var(--border-hairline); border-radius: var(--radius-md); overflow-x: auto;">
+                <table class="data-table">
                     <thead>
-                        <tr style="border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface);">
-                            <th style="padding: 10px 14px; font-weight: 600;">Name</th>
-                            <th style="padding: 10px 14px; font-weight: 600; width: 120px;">Size</th>
-                            <th style="padding: 10px 14px; font-weight: 600; width: 100px; text-align: right;">Action</th>
+                        <tr>
+                            <th>Name</th>
+                            <th style="width: 110px;">Size</th>
+                            <th style="width: 160px; text-align: right;">Actions</th>
                         </tr>
                     </thead>
                     <tbody id="folder-contents-body">
-                        <tr><td colspan="3" style="padding: 24px; text-align: center; color: var(--text-muted);">Loading folder contents...</td></tr>
+                        <tr><td colspan="3" style="text-align: center; color: var(--text-muted);">Loading folder contents...</td></tr>
                     </tbody>
                 </table>
+            </div>
+        </div>
+
+        <!-- Inline Preview Modal for Shared Folder Files -->
+        <div id="guest-preview-modal" class="modal-overlay" onclick="if(event.target===this) closeGuestPreview()">
+            <div class="modal-dialog modal-preview">
+                <div class="modal-header">
+                    <h3 id="guest-preview-title" class="modal-title"></h3>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <a id="guest-preview-dl" href="#" class="btn btn-secondary btn-sm" download>Download</a>
+                        <button class="btn-icon" onclick="closeGuestPreview()">
+                            <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                        </button>
+                    </div>
+                </div>
+                <div id="guest-preview-body" class="preview-stage"></div>
             </div>
         </div>
 
@@ -125,6 +142,16 @@
             const shareToken = "{{.Token}}";
             const rootFolderId = "{{.FolderID}}";
             let currentFolderId = rootFolderId;
+
+            function escapeHtml(str) {
+                if (!str) return "";
+                return String(str)
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;")
+                    .replace(/"/g, "&quot;")
+                    .replace(/'/g, "&#039;");
+            }
 
             function formatBytes(bytes) {
                 if (!bytes || bytes === 0) return "0 B";
@@ -134,180 +161,195 @@
                 return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
             }
 
+            function openGuestPreview(fileId, fileName, mimeType) {
+                const modal = document.getElementById("guest-preview-modal");
+                const title = document.getElementById("guest-preview-title");
+                const body = document.getElementById("guest-preview-body");
+                const dl = document.getElementById("guest-preview-dl");
+                const streamUrl = `/s/${shareToken}/files/${encodeURIComponent(fileId)}/stream`;
+                const dlUrl = `/s/${shareToken}/files/${encodeURIComponent(fileId)}/download`;
+                title.innerText = fileName;
+                dl.href = dlUrl;
+                mimeType = (mimeType || "").toLowerCase();
+
+                if (mimeType.startsWith("image/")) {
+                    body.innerHTML = `<img src="${streamUrl}" style="max-width: 100%; max-height: 62vh; object-fit: contain;" alt="${escapeHtml(fileName)}">`;
+                } else if (mimeType.startsWith("video/")) {
+                    body.innerHTML = `<video controls autoplay style="width: 100%; max-height: 62vh;"><source src="${streamUrl}" type="${escapeHtml(mimeType)}"></video>`;
+                } else if (mimeType.startsWith("audio/")) {
+                    body.innerHTML = `<audio controls autoplay style="width: 100%; max-width: 480px;"><source src="${streamUrl}" type="${escapeHtml(mimeType)}"></audio>`;
+                } else if (mimeType === "application/pdf") {
+                    body.innerHTML = `<iframe src="${streamUrl}" style="width: 100%; height: 62vh; border: none;"></iframe>`;
+                } else {
+                    body.innerHTML = `<pre class="code-preview">Loading preview...</pre>`;
+                    fetch(streamUrl).then(r => r.text()).then(t => {
+                        body.innerHTML = `<pre class="code-preview">${escapeHtml(t.slice(0, 100000))}</pre>`;
+                    }).catch(() => {
+                        body.innerHTML = `<p style="color: var(--danger);">Preview unavailable.</p>`;
+                    });
+                }
+                modal.style.display = "flex";
+            }
+
+            function closeGuestPreview() {
+                document.getElementById("guest-preview-body").innerHTML = "";
+                document.getElementById("guest-preview-modal").style.display = "none";
+            }
+
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") {
+                    closeGuestPreview();
+                    closeShareQr();
+                }
+            });
+
             async function loadFolder(fid) {
                 currentFolderId = fid || rootFolderId;
                 const tbody = document.getElementById("folder-contents-body");
                 const bcrumb = document.getElementById("folder-breadcrumbs");
-                tbody.innerHTML = '<tr><td colspan="3" style="padding: 24px; text-align: center; color: var(--text-muted);">Loading contents...</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="3" style="text-align: center; color: var(--text-muted);">Loading...</td></tr>';
 
                 try {
-                    const res = await fetch(`/s/${shareToken}/contents?folder_id=${currentFolderId}`);
+                    const res = await fetch(`/s/${shareToken}/contents?folder_id=${encodeURIComponent(currentFolderId)}`);
                     if (!res.ok) throw new Error("Failed to load folder");
                     const data = await res.json();
 
-                    // Render breadcrumbs
-                    let crumbsHtml = "";
                     if (data.breadcrumbs && data.breadcrumbs.length > 0) {
-                        crumbsHtml = data.breadcrumbs.map((c, idx) => {
+                        bcrumb.innerHTML = data.breadcrumbs.map((c, idx) => {
                             const isLast = idx === data.breadcrumbs.length - 1;
-                            if (isLast) {
-                                return `<span style="font-weight: 600; color: var(--text-primary);">${c.name}</span>`;
-                            }
-                            return `<span style="color: var(--primary); cursor: pointer;" onclick="loadFolder('${c.id}')">${c.name}</span> <span style="color: var(--text-muted);">&rsaquo;</span>`;
+                            if (isLast) return `<span style="font-weight: 500; color: var(--text-primary);">${escapeHtml(c.name)}</span>`;
+                            return `<span style="color: var(--accent); cursor: pointer;" onclick="loadFolder('${escapeHtml(c.id)}')">${escapeHtml(c.name)}</span> <span style="color: var(--text-muted);">&rsaquo;</span>`;
                         }).join(" ");
                     }
-                    bcrumb.innerHTML = crumbsHtml;
 
-                    // Render rows
-                    let rows = "";
-                    if (data.folders.length === 0 && data.files.length === 0) {
-                        rows = '<tr><td colspan="3" style="padding: 32px; text-align: center; color: var(--text-muted);">This folder is empty</td></tr>';
-                    } else {
-                        data.folders.forEach(f => {
-                            rows += `
-                                <tr style="border-bottom: 1px solid var(--border-subtle); cursor: pointer;" onclick="loadFolder('${f.id}')">
-                                    <td style="padding: 10px 14px; display: flex; align-items: center; gap: 8px;">
-                                        <svg class="icon icon-sm" viewBox="0 0 24 24" style="color: #f59e0b;"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
-                                        <span style="font-weight: 500;">${f.name}</span>
-                                    </td>
-                                    <td style="padding: 10px 14px; color: var(--text-muted);">&mdash;</td>
-                                    <td style="padding: 10px 14px; text-align: right; color: var(--primary);">Open &rsaquo;</td>
-                                </tr>
-                            `;
-                        });
-                        data.files.forEach(f => {
-                            rows += `
-                                <tr style="border-bottom: 1px solid var(--border-subtle);">
-                                    <td style="padding: 10px 14px;">
-                                        <span style="font-weight: 500;">${f.name}</span>
-                                    </td>
-                                    <td style="padding: 10px 14px; color: var(--text-muted);">${formatBytes(f.size)}</td>
-                                    <td style="padding: 10px 14px; text-align: right;">
-                                        <a href="/s/${shareToken}/files/${f.id}/download" class="btn btn-secondary" style="padding: 3px 8px; font-size: 0.75rem; text-decoration: none;" download>
-                                            Download
-                                        </a>
-                                    </td>
-                                </tr>
-                            `;
-                        });
+                    const folders = data.folders || [];
+                    const files = data.files || [];
+                    if (folders.length === 0 && files.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="3" style="text-align: center; color: var(--text-muted); padding: 28px;">This folder is empty</td></tr>';
+                        return;
                     }
+
+                    let rows = "";
+                    folders.forEach(f => {
+                        rows += `
+                            <tr onclick="loadFolder('${escapeHtml(f.id)}')">
+                                <td>
+                                    <div class="table-name-cell">
+                                        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+                                        <span class="table-name-text">${escapeHtml(f.name)}</span>
+                                    </div>
+                                </td>
+                                <td style="color: var(--text-muted);">&mdash;</td>
+                                <td style="text-align: right; color: var(--accent); font-size: 12.5px;">Open &rsaquo;</td>
+                            </tr>`;
+                    });
+                    files.forEach(f => {
+                        const safeName = escapeHtml(f.name);
+                        const safeMime = escapeHtml(f.mime_type || "");
+                        const previewable = /^(image|video|audio|text)\//.test(safeMime) || safeMime === "application/pdf";
+                        rows += `
+                            <tr>
+                                <td><span class="table-name-text">${safeName}</span></td>
+                                <td class="tabular-nums" style="color: var(--text-muted);">${formatBytes(f.size)}</td>
+                                <td style="text-align: right;">
+                                    <div style="display: inline-flex; gap: 6px;">
+                                        ${previewable ? `<button class="btn btn-tonal btn-sm" onclick="openGuestPreview('${escapeHtml(f.id)}', '${safeName}', '${safeMime}')">Preview</button>` : ""}
+                                        <a href="/s/${shareToken}/files/${encodeURIComponent(f.id)}/download" class="btn btn-secondary btn-sm" download>Download</a>
+                                    </div>
+                                </td>
+                            </tr>`;
+                    });
                     tbody.innerHTML = rows;
                 } catch (err) {
-                    tbody.innerHTML = `<tr><td colspan="3" style="padding: 24px; text-align: center; color: var(--danger);">${err.message}</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: var(--danger);">${escapeHtml(err.message)}</td></tr>`;
                 }
             }
 
-            document.addEventListener("DOMContentLoaded", () => {
-                loadFolder(rootFolderId);
-            });
+            document.addEventListener("DOMContentLoaded", () => loadFolder(rootFolderId));
         </script>
+
         {{else}}
-        <!-- File Details & Actions -->
         <div>
-            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap;">
-                <div style="flex: 1; min-width: 240px;">
-                    <h1 style="font-size: 1.25rem; font-weight: 700; word-break: break-all; margin-bottom: 4px;">{{.FileName}}</h1>
-                    <div style="color: var(--text-muted); font-size: 0.825rem; display: flex; align-items: center; gap: 8px;">
-                        <span>{{.FormattedSize}}</span>
-                        <span>&bull;</span>
-                        <span>{{.MimeType}}</span>
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap;">
+                <div style="flex: 1; min-width: 220px;">
+                    <h1 style="font-size: 19px; font-weight: 500; word-break: break-word; margin-bottom: 4px;">{{.FileName}}</h1>
+                    <div style="color: var(--text-muted); font-size: 12.5px;" class="tabular-nums">
+                        {{.FormattedSize}} &bull; {{.MimeType}}
                     </div>
                 </div>
-
                 <div style="display: flex; gap: 8px; align-items: center;">
-                    <button class="btn btn-secondary" onclick="openShareQr()" title="Scan QR Code to download on mobile">
+                    <button class="btn btn-secondary btn-sm" onclick="openShareQr()">
                         <svg class="icon icon-sm" viewBox="0 0 24 24"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>
-                        <span>QR Code</span>
+                        <span>QR code</span>
                     </button>
-                    <a href="/s/{{.Token}}/download" class="btn btn-primary">
+                    <a href="/s/{{.Token}}/download" class="btn btn-primary btn-sm">
                         <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                         <span>Download</span>
                     </a>
                 </div>
             </div>
 
-            <!-- Preview Viewport -->
-            <div class="preview-container" style="min-height: 260px; max-height: 65vh;">
+            <div class="preview-stage">
                 {{if .IsVideo}}
                 <video controls autoplay style="width: 100%; max-height: 60vh; border-radius: var(--radius-sm); outline: none;">
                     <source src="/s/{{.Token}}/stream" type="{{.MimeType}}">
-                    Your browser does not support HTML5 video streaming.
                 </video>
                 {{else if .IsAudio}}
-                <div style="padding: 40px 16px; text-align: center; width: 100%;">
-                    <div style="color: #ec4899; margin-bottom: 16px;">
-                        <svg class="icon icon-xl" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-                    </div>
-                    <audio controls autoplay style="width: 100%; max-width: 480px;">
-                        <source src="/s/{{.Token}}/stream" type="{{.MimeType}}">
-                        Your browser does not support HTML5 audio.
-                    </audio>
-                </div>
+                <audio controls autoplay style="width: 100%; max-width: 480px;">
+                    <source src="/s/{{.Token}}/stream" type="{{.MimeType}}">
+                </audio>
                 {{else if .IsImage}}
                 <img src="/s/{{.Token}}/stream" style="max-width: 100%; max-height: 60vh; object-fit: contain; border-radius: var(--radius-sm);" alt="{{.FileName}}">
                 {{else if .IsPDF}}
                 <iframe src="/s/{{.Token}}/stream" style="width: 100%; height: 60vh; border: none; border-radius: var(--radius-sm);"></iframe>
                 {{else if .IsText}}
-                <div id="text-preview-box" style="width: 100%; height: 100%;">
-                    <pre class="code-preview" id="text-preview-content">Loading document stream...</pre>
-                </div>
+                <pre class="code-preview" id="text-preview-content">Loading document...</pre>
                 <script>
                     fetch('/s/{{.Token}}/stream')
                         .then(r => r.text())
-                        .then(txt => {
-                            document.getElementById('text-preview-content').innerText = txt.slice(0, 100000);
-                        })
-                        .catch(() => {
-                            document.getElementById('text-preview-content').innerText = 'Unable to stream text preview.';
-                        });
+                        .then(txt => { document.getElementById('text-preview-content').innerText = txt.slice(0, 100000); })
+                        .catch(() => { document.getElementById('text-preview-content').innerText = 'Unable to load text preview.'; });
                 </script>
                 {{else}}
                 <div class="empty-state">
-                    <svg class="empty-icon" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
-                    <h3>Inline preview unavailable</h3>
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">
-                        This file format cannot be rendered directly in the web browser.
-                    </p>
-                    <a href="/s/{{.Token}}/download" class="btn btn-primary" style="margin-top: 8px;">
-                        Download Full File
-                    </a>
+                    <svg class="icon icon-xl" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+                    <h3>No preview available</h3>
+                    <p>Download this file to view it on your device.</p>
+                    <a href="/s/{{.Token}}/download" class="btn btn-primary btn-sm" style="margin-top: 6px;">Download file</a>
                 </div>
                 {{end}}
             </div>
         </div>
         {{end}}
 
-        <div style="border-top: 1px solid var(--border-subtle); padding-top: 14px; display: flex; align-items: center; justify-content: space-between; font-size: 0.775rem; color: var(--text-muted); flex-wrap: wrap; gap: 8px;">
-            <span>Powered by <a href="https://github.com/herliansyah/teledrive" target="_blank" rel="noopener noreferrer" style="color: var(--text-secondary); text-decoration: none; font-weight: 600;">TeleDrive</a> &bull; Open Source (<a href="https://github.com/herliansyah/teledrive/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" style="color: var(--text-muted);">MIT</a>) by <a href="https://github.com/herliansyah" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: none;">Herliansyah</a></span>
-            <span>Telegram MTProto Safe Pass-Through</span>
+        <div style="border-top: 1px solid var(--border-hairline); padding-top: 12px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-muted); flex-wrap: wrap; gap: 8px;">
+            <span>Powered by <a href="https://github.com/herliansyah/teledrive" target="_blank" rel="noopener noreferrer" style="color: var(--accent); text-decoration: none;">TeleDrive</a></span>
+            <span>Direct pass-through streaming</span>
         </div>
     </div>
 
-    <!-- QR Code Modal -->
-    <div id="qr-modal" class="modal-overlay">
-        <div class="modal-dialog" style="max-width: 360px; text-align: center;">
+    <!-- Local Offline QR Modal -->
+    <div id="qr-modal" class="modal-overlay" onclick="if(event.target===this) closeShareQr()">
+        <div class="modal-dialog" style="max-width: 340px; text-align: center;">
             <div class="modal-header">
-                <h3 class="modal-title">Mobile Direct Download</h3>
+                <h3 class="modal-title">Scan QR code</h3>
                 <button class="btn-icon" onclick="closeShareQr()">
                     <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
-            <div id="qr-container" style="padding: 16px 0;">
-                <div style="background: #fff; padding: 16px; border-radius: var(--radius-md); display: inline-block;">
-                    <img id="qr-img" width="200" height="200" alt="QR Code" style="display: block;">
+            <div style="padding: 8px 0;">
+                <div style="background: #fff; padding: 14px; border-radius: var(--radius-md); display: inline-block;">
+                    <img id="qr-img" width="200" height="200" alt="QR Code" style="display: block; image-rendering: pixelated;">
                 </div>
             </div>
-            <p style="font-size: 0.8rem; color: var(--text-muted);">
-                Scan this with your phone's camera to stream or download directly.
-            </p>
+            <p style="font-size: 12.5px; color: var(--text-muted);">Scan with your phone camera to open directly.</p>
         </div>
     </div>
 
     <script>
         function openShareQr() {
-            const currentUrl = window.location.href;
             const qrImg = document.getElementById("qr-img");
-            qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(currentUrl)}`;
+            qrImg.src = `/api/qr?data=${encodeURIComponent(window.location.href)}`;
             document.getElementById("qr-modal").style.display = "flex";
         }
         function closeShareQr() {

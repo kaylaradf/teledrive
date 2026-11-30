@@ -36,12 +36,14 @@ CREATE TABLE IF NOT EXISTS files (
     telegram_access_hash TEXT NOT NULL,
     sha256 TEXT,
     is_encrypted INTEGER DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     deleted_at DATETIME NULL
 );
 CREATE INDEX IF NOT EXISTS idx_files_folder ON files(folder_id);
 CREATE INDEX IF NOT EXISTS idx_files_name ON files(name);
+CREATE INDEX IF NOT EXISTS idx_files_status_created ON files(status, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS upload_sessions (
     id TEXT PRIMARY KEY,
@@ -99,9 +101,11 @@ func Open(path string) (*DB, error) {
 	_, _ = sdb.Exec("ALTER TABLE folders ADD COLUMN deleted_at DATETIME NULL")
 	_, _ = sdb.Exec("ALTER TABLE files ADD COLUMN deleted_at DATETIME NULL")
 	_, _ = sdb.Exec("ALTER TABLE files ADD COLUMN is_encrypted INTEGER DEFAULT 0")
+	_, _ = sdb.Exec("ALTER TABLE files ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'")
 	_, _ = sdb.Exec("ALTER TABLE share_links ADD COLUMN folder_id TEXT NULL REFERENCES folders(id) ON DELETE CASCADE")
 	_, _ = sdb.Exec("CREATE INDEX IF NOT EXISTS idx_folders_deleted ON folders(deleted_at)")
 	_, _ = sdb.Exec("CREATE INDEX IF NOT EXISTS idx_files_deleted ON files(deleted_at)")
+	_, _ = sdb.Exec("CREATE INDEX IF NOT EXISTS idx_files_status_created ON files(status, created_at DESC)")
 
 	return &DB{DB: sdb}, nil
 }

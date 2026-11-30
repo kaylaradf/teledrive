@@ -1,347 +1,402 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TeleDrive &mdash; Personal Cloud Storage</title>
-    <link rel="stylesheet" href="/static/style.css?v=2">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <title>My Drive &mdash; TeleDrive</title>
+    <link rel="stylesheet" href="/static/style.css?v=3">
+    <script>
+        (function() {
+            const saved = localStorage.getItem("teledrive_theme");
+            const theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+            document.documentElement.setAttribute("data-theme", theme);
+        })();
+    </script>
 </head>
 <body>
-    <!-- Header -->
+    <!-- Top Header -->
     <header class="header">
-        <div style="display: flex; align-items: center; gap: 12px;">
-            <button class="btn-icon mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle Sidebar">
+        <div class="header-left">
+            <button class="btn-icon mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle sidebar">
                 <svg class="icon" viewBox="0 0 24 24"><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
             </button>
-            <a href="/" class="header-brand">
-                <div class="brand-badge">
-                    <svg class="icon" viewBox="0 0 24 24" style="stroke-width: 2.5;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                </div>
+            <a href="#drive" class="header-brand" onclick="switchTab('drive'); navigateTo(null, 'My Drive'); return false;">
+                <span class="brand-mark">
+                    <svg class="icon icon-lg" viewBox="0 0 24 24">
+                        <path d="M9 3h6l6 10.5L18 19H6l-3-5.5L9 3Z"/>
+                        <path d="M9 3l6 10.5H3"/>
+                        <path d="M15 3l-6 10.5L12 19"/>
+                    </svg>
+                </span>
                 <span>TeleDrive</span>
             </a>
         </div>
 
         <div class="header-search">
-            <div class="search-wrapper">
+            <div class="search-pill">
                 <span class="search-icon-left">
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                 </span>
-                <input type="text" class="search-input" id="search-box" placeholder="Search files in TeleDrive..." autocomplete="off">
-                <button class="search-clear-btn" id="search-clear-btn" onclick="clearSearch()" aria-label="Clear Search">
+                <input type="text" class="search-input" id="search-box" placeholder="Search in Drive by name or path" autocomplete="off">
+                <span class="search-kbd">/</span>
+                <button class="btn-icon btn-icon-sm search-clear-btn" id="search-clear-btn" onclick="clearSearch()" aria-label="Clear search">
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
         </div>
 
         <div class="header-actions">
-            <button class="btn-icon" onclick="openHelpModal()" title="Help &amp; How It Works (Panduan)">
+            <button class="btn btn-tonal btn-sm hide-mobile" onclick="openApiModal()" title="Fast No-Auth VPS API & curl snippets">
+                <svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                <span>VPS API</span>
+            </button>
+            <button class="btn-icon" id="theme-toggle-btn" onclick="toggleTheme()" title="Switch theme">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            </button>
+            <button class="btn-icon" onclick="openHelpModal()" title="Help &amp; keyboard shortcuts">
                 <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             </button>
-            <a href="https://github.com/herliansyah/teledrive" target="_blank" rel="noopener noreferrer" class="btn-icon" title="View on GitHub">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
-            </a>
-            <button class="btn-icon" id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle Dark/Light Mode">
-                <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+            <button class="btn-icon" id="btn-details-toggle" onclick="toggleDetailsPanel()" title="Toggle details panel">
+                <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
             </button>
-            <a href="/logout" class="btn btn-secondary" style="padding: 6px 12px; font-size: 0.8rem; text-decoration: none;" title="Sign out of Web Dashboard session">
-                Sign Out (Web)
-            </a>
+            <a href="/logout" class="btn btn-ghost btn-sm" title="Sign out of Web Dashboard">Sign out</a>
         </div>
     </header>
 
     <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 
-    <div class="main-wrapper">
-        <!-- Sidebar -->
+    <div class="app-shell">
+        <!-- Left Sidebar -->
         <aside class="sidebar" id="sidebar">
-            <div class="sidebar-actions">
-                <button class="btn btn-primary" style="width: 100%;" onclick="document.getElementById('file-input').click()">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                    <span>Upload File</span>
+            <div class="new-btn-wrap">
+                <button class="btn-new" id="btn-new-menu" onclick="toggleNewMenu(event)">
+                    <svg class="icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    <span>New</span>
                 </button>
+                <div class="new-dropdown" id="new-dropdown">
+                    <button class="menu-item" onclick="closeNewMenu(); createFolderPrompt();">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><line x1="12" y1="10" x2="12" y2="16"/><line x1="9" y1="13" x2="15" y2="13"/></svg>
+                        <span>New folder</span>
+                    </button>
+                    <div class="menu-divider"></div>
+                    <button class="menu-item" onclick="closeNewMenu(); document.getElementById('file-input').click();">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        <span>File upload</span>
+                    </button>
+                    <button class="menu-item" onclick="closeNewMenu(); document.getElementById('folder-input').click();">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><polyline points="12 11 12 17"/><polyline points="9 14 12 11 15 14"/></svg>
+                        <span>Folder upload</span>
+                    </button>
+                </div>
                 <input type="file" id="file-input" multiple style="display: none;">
-
-                <button class="btn btn-secondary" style="width: 100%;" onclick="document.getElementById('folder-input').click()">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><polyline points="12 11 12 17"/><polyline points="9 14 12 11 15 14"/></svg>
-                    <span>Upload Folder</span>
-                </button>
                 <input type="file" id="folder-input" webkitdirectory directory multiple style="display: none;">
-
-                <button class="btn btn-secondary" style="width: 100%;" onclick="createFolderPrompt()">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><line x1="12" y1="10" x2="12" y2="16"/><line x1="9" y1="13" x2="15" y2="13"/></svg>
-                    <span>New Folder</span>
-                </button>
             </div>
 
             <nav class="sidebar-nav">
                 <a class="nav-link active" id="nav-drive" onclick="switchTab('drive')">
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
-                    <span>All Files</span>
+                    <span>My Drive</span>
                 </a>
                 <a class="nav-link" id="nav-shares" onclick="switchTab('shares')">
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-                    <span>Shared Links</span>
+                    <span>Shared links</span>
                 </a>
                 <a class="nav-link" id="nav-snapshots" onclick="switchTab('snapshots')">
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
                     <span>Snapshots</span>
                 </a>
+                <a class="nav-link" id="nav-trash" onclick="switchTab('trash')">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                    <span>Trash</span>
+                    <span class="nav-badge tabular-nums" id="trash-count-badge" style="display: none;">0</span>
+                </a>
             </nav>
 
-            <div class="sidebar-status-widget" id="tg-status-widget">
-                <div class="status-indicator">
-                    <span class="status-dot" id="tg-status-dot"></span>
-                    <span id="tg-status-title">Checking MTProto...</span>
+            <div class="sidebar-footer">
+                <div class="storage-summary">
+                    <div class="storage-summary-title tabular-nums" id="storage-summary-title">Storage</div>
+                    <div class="storage-summary-meta tabular-nums" id="storage-summary-meta">Loading usage...</div>
                 </div>
-                <div style="color: var(--text-secondary); font-size: 0.775rem; line-height: 1.4;">
-                    <p id="tg-account-line"><strong>Account:</strong> Checking...</p>
-                    <p id="tg-channel-line" style="margin-top: 4px;"><strong>Channel:</strong> Connecting...</p>
-                    <div id="tg-disconnect-container" style="margin-top: 8px; display: none;">
-                        <button class="btn btn-secondary" style="padding: 4px 8px; font-size: 0.725rem; width: 100%; border-color: rgba(239, 68, 68, 0.4); color: var(--danger);" onclick="confirmDisconnectTelegram()" title="Revoke Telegram session and unlink account">
-                            Disconnect Telegram
+
+                <div class="tg-pill" id="tg-status-widget">
+                    <div class="tg-pill-info">
+                        <span class="status-dot" id="tg-status-dot"></span>
+                        <div class="tg-pill-text">
+                            <span class="tg-pill-label" id="tg-status-title">Checking...</span>
+                            <span class="tg-pill-sub" id="tg-account-sub">Telegram MTProto</span>
+                        </div>
+                    </div>
+                    <div class="tg-pill-actions">
+                        <button class="btn-icon btn-icon-sm" id="tg-reconnect-btn" onclick="reconnectTelegram()" title="Reconnect Telegram MTProto">
+                            <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                        </button>
+                        <button class="btn-icon btn-icon-sm" id="tg-disconnect-btn" style="display: none; color: var(--danger);" onclick="confirmDisconnectTelegram()" title="Disconnect Telegram account">
+                            <svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
                         </button>
                     </div>
                 </div>
-            </div>
 
-            <div style="padding: 10px 4px 4px; font-size: 0.725rem; color: var(--text-muted); line-height: 1.5; border-top: 1px solid var(--border-subtle);">
-                <div style="display: flex; align-items: center; justify-content: space-between;">
-                    <div>
-                        <a href="javascript:void(0)" onclick="openChangelogModal()" style="color: var(--primary); text-decoration: none; font-weight: 600;" title="Click to view Changelog">TeleDrive v1.6.0</a> &bull; MIT License
-                    </div>
-                </div>
-                <div id="sidebar-update-badge" style="display: none; margin-top: 4px;">
-                    <button class="btn btn-primary" style="padding: 3px 8px; font-size: 0.7rem; width: 100%; border-radius: 4px; display: flex; align-items: center; justify-content: center; gap: 4px;" onclick="openUpdateModal()">
-                        <svg class="icon icon-sm" style="width: 12px; height: 12px;" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                        <span id="sidebar-update-text">Update Available</span>
+                <div id="sidebar-update-badge" style="display: none;">
+                    <button class="btn btn-primary btn-sm" style="width: 100%;" onclick="openUpdateModal()">
+                        <span id="sidebar-update-text">Update available</span>
                     </button>
                 </div>
-                <div>Created by <a href="https://github.com/herliansyah" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: none; font-weight: 500;">Herliansyah</a></div>
-                <div><a href="https://github.com/herliansyah/teledrive" target="_blank" rel="noopener noreferrer" style="color: var(--text-muted); text-decoration: underline;">GitHub Repository</a></div>
-                <div style="margin-top: 6px;">
-                    <a href="https://saweria.co/herliansyah26" target="_blank" rel="noopener noreferrer" style="color: #faad14; text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem;" title="Dukung pengembang melalui Saweria">
-                        <svg class="icon icon-sm" style="width: 13px; height: 13px; stroke-width: 2.2;" viewBox="0 0 24 24"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>
-                        <span>Dukung via Saweria</span>
-                    </a>
+
+                <div class="sidebar-meta-links">
+                    <a href="javascript:void(0)" onclick="openChangelogModal()" title="View changelog">v{{if .Version}}{{.Version}}{{else}}1.6.0{{end}}</a>
+                    <span>&bull;</span>
+                    <a href="https://github.com/herliansyah/teledrive" target="_blank" rel="noopener noreferrer">GitHub</a>
+                    <span>&bull;</span>
+                    <a href="https://saweria.co/herliansyah26" target="_blank" rel="noopener noreferrer">Support</a>
                 </div>
             </div>
         </aside>
 
-        <!-- Main Workspace -->
-        <main class="content-area">
-            <!-- Telegram Disconnected Warning Banner -->
-            <div id="telegram-disconnected-banner" style="display: none; background: rgba(239, 68, 68, 0.12); border: 1px solid var(--danger); color: var(--danger); padding: 12px 16px; border-radius: var(--radius-md); margin-bottom: 16px; align-items: center; justify-content: space-between;">
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <svg class="icon icon-sm" style="flex-shrink: 0;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                    <span style="font-size: 0.85rem; line-height: 1.4;">
-                        <strong>Telegram Disconnected:</strong> TeleDrive is currently unlinked from Telegram. File uploads and streaming are unavailable. Run <code>teledrive login</code> in your terminal to pair an account.
-                    </span>
-                </div>
-            </div>
-
-            <!-- Drive Content Tab -->
-            <div id="drive-content-container">
-
-                <div id="dropzone" class="dropzone">
-                    <div style="color: var(--primary);">
-                        <svg class="icon icon-lg" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                    </div>
-                    <div>
-                        <span style="font-weight: 600; color: var(--text-primary);">Drag & drop files or folders here</span>
-                        <span style="color: var(--text-muted);">or browse from your device</span>
-                    </div>
+        <!-- Rounded Main Workspace + Collapsible Details Panel -->
+        <div class="workspace-wrap">
+            <main class="workspace" id="workspace">
+                <!-- Disconnected Banner -->
+                <div id="telegram-disconnected-banner" class="info-banner danger" style="display: none; margin-top: 12px;">
+                    <span><strong>Telegram disconnected.</strong> Run <code>teledrive login</code> in your terminal to link an account.</span>
+                    <button class="btn btn-secondary btn-sm" onclick="reconnectTelegram()">Retry connection</button>
                 </div>
 
-                <!-- Search Results Banner -->
-                <div id="search-banner" class="search-banner" style="display: none;">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                        <span id="search-banner-text">Searching...</span>
-                    </div>
-                    <button class="btn btn-secondary" style="padding: 4px 10px; font-size: 0.75rem;" onclick="clearSearch()">
-                        Clear Search
-                    </button>
-                </div>
-
-                <!-- Content Header Toolbar -->
-                <div class="content-header">
-                    <nav id="breadcrumbs" class="breadcrumbs"></nav>
-                    <div class="toolbar-controls">
-                        <div class="view-switcher">
-                            <button class="view-btn active" id="btn-view-grid" onclick="setViewMode('grid')" title="Grid View">
-                                <svg class="icon icon-sm" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
-                            </button>
-                            <button class="view-btn" id="btn-view-list" onclick="setViewMode('list')" title="List View">
+                <!-- MY DRIVE TAB -->
+                <div id="drive-content-container" style="display: flex; flex-direction: column; flex: 1; min-height: 0;">
+                    <div class="workspace-header">
+                        <nav id="breadcrumbs" class="breadcrumbs"></nav>
+                        <div class="view-segmented" role="group" aria-label="View mode">
+                            <button class="view-seg-btn" id="btn-view-list" onclick="setViewMode('list')" title="List layout">
                                 <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
                             </button>
+                            <button class="view-seg-btn active" id="btn-view-grid" onclick="setViewMode('grid')" title="Grid layout">
+                                <svg class="icon icon-sm" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="workspace-subbar">
+                        <!-- Normal Filter & Sort Bar -->
+                        <div id="filter-sort-bar" style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 10px; flex-wrap: wrap;">
+                            <div class="filter-chips">
+                                <button class="chip active" id="chip-status-all" onclick="setStatusFilter('all')">All</button>
+                                <button class="chip" id="chip-status-pending" onclick="setStatusFilter('pending')">Pending</button>
+                                <button class="chip" id="chip-status-done" onclick="setStatusFilter('done')">Done</button>
+                            </div>
+                            <div class="sort-bar">
+                                <select id="sort-field-select" class="sort-select" onchange="setSortField(this.value)" aria-label="Sort by">
+                                    <option value="name">Name</option>
+                                    <option value="date">Last modified</option>
+                                    <option value="size">File size</option>
+                                </select>
+                                <button class="btn-icon btn-icon-sm" id="sort-dir-btn" onclick="toggleSortOrder()" title="Toggle sort direction">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Google Drive Inline Selection Bar -->
+                        <div id="selection-bar" class="selection-bar">
+                            <button class="btn-icon btn-icon-sm" onclick="deselectAll()" title="Clear selection">
+                                <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                            </button>
+                            <span class="selection-count tabular-nums"><span id="bulk-selected-count">0</span> selected</span>
+                            <button class="btn btn-ghost btn-sm" onclick="openBatchMoveModal()">Move</button>
+                            <button class="btn btn-ghost btn-sm" onclick="batchSetStatus('done')">Mark done</button>
+                            <button class="btn btn-ghost btn-sm" onclick="batchSetStatus('pending')">Mark pending</button>
+                            <button class="btn btn-ghost btn-sm" style="color: var(--danger);" onclick="batchTrashSelected()">Move to trash</button>
+                        </div>
+                    </div>
+
+                    <div id="search-banner" class="info-banner" style="display: none;">
+                        <span id="search-banner-text"></span>
+                        <button class="btn btn-secondary btn-sm" onclick="clearSearch()">Clear filter</button>
+                    </div>
+
+                    <div class="workspace-scroll" id="drive-scroll-area">
+                        <div id="drive-loading" style="display: none; padding-top: 8px;">
+                            <div class="skeleton-row"></div>
+                            <div class="skeleton-row"></div>
+                            <div class="skeleton-row"></div>
+                            <div class="skeleton-row"></div>
+                        </div>
+
+                        <!-- Grid View -->
+                        <div id="grid-view-container">
+                            <div id="folders-section" style="display: none;">
+                                <div class="section-label">Folders</div>
+                                <div id="folders-grid" class="folders-grid"></div>
+                            </div>
+                            <div id="files-section" style="display: none;">
+                                <div class="section-label">Files</div>
+                                <div id="files-grid" class="files-grid"></div>
+                            </div>
+                        </div>
+
+                        <!-- List View -->
+                        <div id="list-view-container" style="display: none;">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 38px; text-align: center;">
+                                            <div id="select-all-checkbox" class="item-checkbox" onclick="toggleSelectAll(event)"></div>
+                                        </th>
+                                        <th class="sortable" onclick="setSort('name')">Name</th>
+                                        <th style="width: 110px;">Status</th>
+                                        <th class="sortable hide-mobile" onclick="setSort('size')" style="width: 110px;">File size</th>
+                                        <th class="sortable hide-mobile" onclick="setSort('date')" style="width: 140px;">Last modified</th>
+                                        <th style="width: 150px; text-align: right;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="table-body"></tbody>
+                            </table>
+                        </div>
+
+                        <!-- Empty State -->
+                        <div id="empty-drive-state" class="empty-state" style="display: none;">
+                            <svg class="icon icon-xl" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+                            <h3>Drop files here</h3>
+                            <p>Or use the New button to upload files, folders, or create a folder.</p>
+                            <div style="display: flex; gap: 8px; margin-top: 8px;">
+                                <button class="btn btn-primary btn-sm" onclick="document.getElementById('file-input').click()">Upload files</button>
+                                <button class="btn btn-secondary btn-sm" onclick="createFolderPrompt()">New folder</button>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Grid View -->
-                <div id="grid-view-container">
-                    <div id="folders-section" style="display: none;">
-                        <div class="section-header">
-                            <div class="section-title">Virtual Folders</div>
-                        </div>
-                        <div id="folders-grid" class="grid"></div>
+                <!-- SHARED LINKS TAB -->
+                <div id="shares-content-container" style="display: none; flex-direction: column; flex: 1; min-height: 0;">
+                    <div class="workspace-header">
+                        <h2 style="font-size: 18px; font-weight: 500;">Shared links</h2>
                     </div>
-
-                    <div id="files-section" style="display: none;">
-                        <div class="section-header">
-                            <div class="section-title">Files</div>
-                        </div>
-                        <div id="files-grid" class="grid"></div>
-                    </div>
-                </div>
-
-                <!-- Table/List View -->
-                <div id="list-view-container" style="display: none;">
-                    <div class="table-container">
+                    <div class="workspace-scroll">
                         <table class="data-table">
                             <thead>
                                 <tr>
-                                    <th style="width: 42px; text-align: center;">
-                                        <div id="select-all-checkbox" class="item-checkbox" style="position: static; opacity: 1;" onclick="toggleSelectAll(event)"></div>
-                                    </th>
-                                    <th class="sortable" onclick="setSort('name')">Name</th>
-                                    <th class="sortable" onclick="setSort('size')" style="width: 130px;">Size</th>
-                                    <th class="sortable" onclick="setSort('date')" style="width: 160px;">Modified</th>
-                                    <th style="width: 170px; text-align: right;">Actions</th>
+                                    <th>Target</th>
+                                    <th class="hide-mobile" style="width: 100px;">Size</th>
+                                    <th class="hide-mobile" style="width: 120px;">Protection</th>
+                                    <th class="hide-mobile" style="width: 140px;">Expires</th>
+                                    <th class="hide-mobile" style="width: 90px;">Downloads</th>
+                                    <th style="width: 180px; text-align: right;">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody id="table-body"></tbody>
+                            <tbody id="shares-table-body"></tbody>
                         </table>
-                    </div>
-                </div>
-
-                <!-- Empty Drive State -->
-                <div id="empty-drive-state" class="empty-state" style="display: none;">
-                    <svg class="empty-icon" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
-                    <h3>This folder is empty</h3>
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">Upload files or create subfolders to start storing data.</p>
-                </div>
-            </div>
-
-            <!-- Shared Links Tab -->
-            <div id="shares-content-container" style="display: none;">
-                <div class="section-header" style="margin-top: 0; margin-bottom: 16px;">
-                    <div>
-                        <h2 style="font-size: 1.25rem; font-weight: 700;">Active Public Share Links</h2>
-                        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 2px;">
-                            Review all public links created for your virtual files. You can revoke access at any time.
-                        </p>
-                    </div>
-                </div>
-
-                <div class="table-container">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Target File</th>
-                                <th style="width: 120px;">Size</th>
-                                <th style="width: 140px;">Password</th>
-                                <th style="width: 160px;">Expires</th>
-                                <th style="width: 110px;">Downloads</th>
-                                <th style="width: 200px;">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="shares-table-body"></tbody>
-                    </table>
-                </div>
-
-                <div id="empty-shares-state" class="empty-state" style="display: none;">
-                    <svg class="empty-icon" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-                    <h3>No active share links</h3>
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">Generate share links from any file's action menu to share them publicly.</p>
-                </div>
-            </div>
-
-            <!-- Snapshots Tab -->
-            <div id="snapshots-content-container" style="display: none;">
-                <div class="section-header" style="margin-top: 0; margin-bottom: 20px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
-                    <div>
-                        <h2 style="font-size: 1.25rem; font-weight: 700;">Database Snapshots &amp; Point-in-Time Restore</h2>
-                        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 2px;">
-                            Consistent online SQLite snapshots stored in your Telegram Storage Channel with 5-snapshot rolling retention.
-                        </p>
-                    </div>
-                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                        <input type="file" id="snapshot-upload-input" accept=".gz,.db" style="display: none;" onchange="handleSnapshotFileSelect(event)">
-                        <button class="btn btn-secondary" onclick="document.getElementById('snapshot-upload-input').click()" title="Upload and restore a local .db.gz backup">
-                            <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                            <span>Upload &amp; Restore</span>
-                        </button>
-                        <button class="btn btn-primary" id="btn-create-snapshot" onclick="createSnapshotNow()">
-                            <svg class="icon icon-sm" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
-                            <span id="create-snapshot-text">Create Snapshot Now</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Snapshot Configuration Cards -->
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 20px;">
-                    <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px;">
-                        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600;">Periodic Scheduler</div>
-                        <div style="font-size: 0.95rem; font-weight: 600; color: var(--text-primary); margin-top: 4px; display: flex; align-items: center; gap: 6px;">
-                            <span class="status-dot"></span>
-                            <span>Every 24 Hours (Active)</span>
-                        </div>
-                    </div>
-                    <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px;">
-                        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600;">Retention Policy</div>
-                        <div style="font-size: 0.95rem; font-weight: 600; color: var(--text-primary); margin-top: 4px;">
-                            Rolling (5 Snapshots Kept)
-                        </div>
-                    </div>
-                    <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px;">
-                        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600;">Storage Channel Vault</div>
-                        <div style="font-size: 0.95rem; font-weight: 600; color: var(--success); margin-top: 4px;">
-                            Encrypted &amp; Pinned
+                        <div id="empty-shares-state" class="empty-state" style="display: none;">
+                            <svg class="icon icon-xl" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                            <h3>No active shared links</h3>
+                            <p>Right-click any file or folder in My Drive and choose Share to create a public link.</p>
                         </div>
                     </div>
                 </div>
 
-                <!-- Snapshot History Table -->
-                <div class="table-container">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Snapshot File</th>
-                                <th style="width: 120px;">Size</th>
-                                <th style="width: 130px;">Telegram Msg</th>
-                                <th style="width: 180px;">Created At</th>
-                                <th style="width: 130px;">Status</th>
-                                <th style="width: 200px; text-align: right;">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="snapshots-table-body"></tbody>
-                    </table>
+                <!-- SNAPSHOTS TAB -->
+                <div id="snapshots-content-container" style="display: none; flex-direction: column; flex: 1; min-height: 0;">
+                    <div class="workspace-header">
+                        <h2 style="font-size: 18px; font-weight: 500;">Database snapshots</h2>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <input type="file" id="snapshot-upload-input" accept=".gz,.db" style="display: none;" onchange="handleSnapshotFileSelect(event)">
+                            <button class="btn btn-secondary btn-sm" onclick="document.getElementById('snapshot-upload-input').click()">Upload &amp; restore</button>
+                            <button class="btn btn-primary btn-sm" id="btn-create-snapshot" onclick="createSnapshotNow()">
+                                <span id="create-snapshot-text">Create snapshot</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="info-banner">
+                        <span>Automated SQLite backups run every 24 hours and keep the newest 5 snapshots pinned in your Telegram vault.</span>
+                    </div>
+                    <div class="workspace-scroll">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Snapshot</th>
+                                    <th class="hide-mobile" style="width: 100px;">Size</th>
+                                    <th class="hide-mobile" style="width: 110px;">Message</th>
+                                    <th class="hide-mobile" style="width: 170px;">Created</th>
+                                    <th class="hide-mobile" style="width: 100px;">Status</th>
+                                    <th style="width: 200px; text-align: right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="snapshots-table-body"></tbody>
+                        </table>
+                        <div id="empty-snapshots-state" class="empty-state" style="display: none;">
+                            <svg class="icon icon-xl" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+                            <h3>No snapshots found</h3>
+                            <p>Create a snapshot now to back up your SQLite folder tree and metadata to Telegram.</p>
+                        </div>
+                    </div>
                 </div>
 
-                <div id="empty-snapshots-state" class="empty-state" style="display: none;">
-                    <svg class="empty-icon" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
-                    <h3>No database snapshots found</h3>
-                    <p style="font-size: 0.85rem; color: var(--text-muted);">Create your first database snapshot now or wait for the automated 24-hour scheduler.</p>
+                <!-- VIRTUAL TRASH TAB -->
+                <div id="trash-content-container" style="display: none; flex-direction: column; flex: 1; min-height: 0;">
+                    <div class="workspace-header">
+                        <h2 style="font-size: 18px; font-weight: 500;">Trash</h2>
+                    </div>
+                    <div class="info-banner">
+                        <span>Items in trash are permanently deleted after 30 days.</span>
+                        <button class="btn btn-ghost btn-sm" id="btn-empty-trash" style="color: var(--danger);" onclick="confirmEmptyTrash()">Empty trash</button>
+                    </div>
+                    <div class="workspace-scroll">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th class="hide-mobile" style="width: 110px;">Size</th>
+                                    <th class="hide-mobile" style="width: 150px;">Trashed</th>
+                                    <th style="width: 210px; text-align: right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="trash-table-body"></tbody>
+                        </table>
+                        <div id="empty-trash-state" class="empty-state" style="display: none;">
+                            <svg class="icon icon-xl" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                            <h3>Trash is empty</h3>
+                            <p>Deleted files and folders stay here for 30 days before permanent removal.</p>
+                        </div>
+                    </div>
                 </div>
-            </div>
-        </main>
+            </main>
+
+            <!-- Collapsible Right Details Panel -->
+            <aside class="details-panel" id="details-panel">
+                <div class="details-header">
+                    <span class="details-title" id="details-title">Details</span>
+                    <button class="btn-icon btn-icon-sm" onclick="toggleDetailsPanel(false)" title="Close panel">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                    </button>
+                </div>
+                <div class="details-body" id="details-body">
+                    <div class="empty-state" style="padding: 40px 12px;">
+                        <svg class="icon icon-xl" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                        <p>Select a file or folder to view its details, raw URL, and VPS status.</p>
+                    </div>
+                </div>
+            </aside>
+        </div>
     </div>
 
-    <!-- Floating Upload Manager Drawer -->
+    <!-- Full-Window Drag & Drop Overlay -->
+    <div id="drop-overlay" class="drop-overlay">
+        <div class="drop-overlay-card">
+            <svg class="icon icon-lg" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span id="drop-overlay-label">Drop files or folders to upload</span>
+        </div>
+    </div>
+
+    <!-- Right-Click / Overflow Context Menu -->
+    <div id="context-menu" class="context-menu"></div>
+
+    <!-- Bottom-Right Upload Manager Drawer -->
     <div id="upload-drawer" class="upload-drawer" style="display: none;">
         <div class="upload-drawer-header" onclick="toggleUploadDrawer()">
-            <div class="upload-drawer-title">
-                <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                <span id="upload-drawer-title-text">Uploading...</span>
-            </div>
-            <div style="display: flex; gap: 4px;" onclick="event.stopPropagation()">
-                <button class="btn-icon" id="drawer-min-icon" onclick="toggleUploadDrawer()" title="Minimize">
+            <span class="upload-drawer-title" id="upload-drawer-title-text">Uploading...</span>
+            <div style="display: flex; gap: 2px;" onclick="event.stopPropagation()">
+                <button class="btn-icon btn-icon-sm" id="drawer-min-icon" onclick="toggleUploadDrawer()" title="Minimize">
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
                 </button>
-                <button class="btn-icon" onclick="closeUploadDrawer()" title="Close">
+                <button class="btn-icon btn-icon-sm" onclick="closeUploadDrawer()" title="Close">
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
@@ -349,100 +404,150 @@
         <div id="upload-drawer-items" class="upload-drawer-body"></div>
     </div>
 
-    <!-- Media / Document Preview Modal -->
-    <div id="preview-modal" class="modal-overlay">
-        <div class="modal-dialog modal-preview">
-            <div class="modal-header">
-                <div>
-                    <h3 id="preview-title" class="modal-title"></h3>
-                    <p id="preview-meta" style="font-size: 0.775rem; color: var(--text-muted); margin-top: 2px;"></p>
+    <!-- Google Drive Full-Screen Lightbox Preview -->
+    <div id="preview-modal" class="lightbox-overlay" onclick="if(event.target===this) closePreview()">
+        <div class="lightbox-topbar">
+            <div class="lightbox-title-wrap">
+                <button class="lightbox-btn" onclick="closePreview()" title="Back (Esc)">
+                    <svg class="icon" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+                </button>
+                <span id="preview-type-icon" style="display: inline-flex;"></span>
+                <div class="lightbox-title-text">
+                    <div id="preview-title" class="lightbox-filename"></div>
+                    <div id="preview-meta" class="lightbox-meta tabular-nums"></div>
                 </div>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                    <button class="btn btn-secondary" id="preview-download-btn" style="padding: 6px 12px; font-size: 0.8rem;">
-                        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                        <span>Download</span>
-                    </button>
-                    <button class="btn-icon" onclick="closePreview()">
-                        <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-                    </button>
+                <button id="preview-status-pill" class="status-pill pending" style="margin-left: 8px; display: none;"></button>
+            </div>
+            <div class="lightbox-actions">
+                <button class="lightbox-btn" id="preview-copy-raw-btn" title="Copy direct raw URL">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                </button>
+                <button class="lightbox-btn" id="preview-share-btn" title="Share">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                </button>
+                <button class="lightbox-btn" id="preview-download-btn" title="Download">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </button>
+                <button class="lightbox-btn" onclick="closePreview()" title="Close (Esc)">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+        </div>
+        <div class="lightbox-stage" onclick="if(event.target===this) closePreview()">
+            <button class="lightbox-nav prev" id="preview-prev-btn" onclick="event.stopPropagation(); navigatePreview(-1)" title="Previous (Left arrow)">
+                <svg class="icon" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <div id="preview-content" class="lightbox-content" onclick="if(event.target===this) closePreview()"></div>
+            <button class="lightbox-nav next" id="preview-next-btn" onclick="event.stopPropagation(); navigatePreview(1)" title="Next (Right arrow)">
+                <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <div class="lightbox-bottombar" id="preview-bottombar">
+                <span id="preview-counter" class="tabular-nums">1 / 1</span>
+                <div class="lightbox-zoom-group" id="preview-zoom-group" style="display: none;">
+                    <button class="lightbox-zoom-btn" onclick="adjustPreviewZoom(-0.25)" title="Zoom out (-)">&minus;</button>
+                    <button class="lightbox-zoom-btn" style="width: auto; padding: 0 6px; font-size: 12px;" id="preview-zoom-label" onclick="resetPreviewZoom()" title="Reset zoom">100%</button>
+                    <button class="lightbox-zoom-btn" onclick="adjustPreviewZoom(0.25)" title="Zoom in (+)">+</button>
                 </div>
             </div>
-            <div id="preview-content" class="preview-container"></div>
         </div>
     </div>
 
-    <!-- Create Share Link Modal -->
-    <div id="share-modal" class="modal-overlay">
+    <!-- Share Modal -->
+    <div id="share-modal" class="modal-overlay" onclick="if(event.target===this) closeShareModal()">
         <div class="modal-dialog">
             <div class="modal-header">
-                <h3 class="modal-title">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-                    <span>Create Public Share Link</span>
-                </h3>
+                <h3 class="modal-title">Share item</h3>
                 <button class="btn-icon" onclick="closeShareModal()">
                     <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
-            <p id="share-file-name" style="color: var(--text-secondary); font-size: 0.875rem; word-break: break-all;"></p>
-
+            <p id="share-file-name" style="color: var(--text-secondary); font-size: 13.5px; word-break: break-all;"></p>
             <div class="form-group">
-                <label class="form-label">Password Protection (Optional)</label>
-                <input type="password" id="share-password" class="form-input" placeholder="Leave empty for public access">
+                <label class="form-label">Password protection (optional)</label>
+                <input type="password" id="share-password" class="form-input" placeholder="Leave blank for open link">
             </div>
-
             <div class="form-group">
-                <label class="form-label">Link Expiration</label>
-                <select id="share-expiry" class="form-input" style="cursor: pointer;" onchange="handleShareExpiryChange()">
+                <label class="form-label">Expiration</label>
+                <select id="share-expiry" class="form-input" onchange="handleShareExpiryChange()">
                     <option value="0" selected>Never expires</option>
                     <option value="1">1 day</option>
                     <option value="7">7 days</option>
                     <option value="30">30 days</option>
-                    <option value="90">90 days (3 months)</option>
+                    <option value="90">90 days</option>
                     <option value="365">1 year</option>
-                    <option value="custom">Custom Date...</option>
+                    <option value="custom">Custom date...</option>
                 </select>
             </div>
-
             <div class="form-group" id="share-custom-date-group" style="display: none;">
-                <label class="form-label">Custom Expiration Date</label>
+                <label class="form-label">Expiration date</label>
                 <input type="date" id="share-custom-date" class="form-input">
             </div>
-
-            <button class="btn btn-primary" onclick="createShareLinkSubmit()" style="margin-top: 6px;">
-                Generate Share Link
-            </button>
-
-            <div id="share-result-box" style="display: none; margin-top: 8px;">
-                <label class="form-label">Share URL</label>
-                <div style="display: flex; gap: 8px; margin-top: 4px;">
+            <div id="share-result-box" style="display: none;">
+                <label class="form-label">Public URL</label>
+                <div style="display: flex; gap: 8px; margin-top: 6px;">
                     <input type="text" id="share-link-input" class="form-input" readonly>
-                    <button class="btn btn-secondary" onclick="copyShareLinkInput()">
-                        <svg class="icon icon-sm" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-                        <span>Copy</span>
-                    </button>
+                    <button class="btn btn-secondary btn-sm" onclick="copyShareLinkInput()">Copy</button>
+                    <button class="btn btn-secondary btn-sm" onclick="openQrModal(document.getElementById('share-link-input').value, activeShareTarget ? activeShareTarget.name : 'Share Link')">QR</button>
                 </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" onclick="closeShareModal()">Close</button>
+                <button class="btn btn-primary" onclick="createShareLinkSubmit()">Create link</button>
             </div>
         </div>
     </div>
 
-    <!-- QR Code Modal -->
-    <div id="qr-modal" class="modal-overlay">
-        <div class="modal-dialog" style="max-width: 380px; text-align: center;">
+    <!-- Offline Local QR Modal -->
+    <div id="qr-modal" class="modal-overlay" onclick="if(event.target===this) closeQrModal()">
+        <div class="modal-dialog" style="max-width: 340px; text-align: center;">
             <div class="modal-header">
-                <h3 id="qr-modal-title" class="modal-title">Scan QR Code</h3>
+                <h3 id="qr-modal-title" class="modal-title">QR code</h3>
                 <button class="btn-icon" onclick="closeQrModal()">
                     <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
-            <div id="qr-container" style="padding: 16px 0;"></div>
-            <p style="font-size: 0.8rem; color: var(--text-muted);">
-                Scan this with your mobile camera to open or download directly.
-            </p>
+            <div id="qr-container" style="padding: 8px 0;"></div>
         </div>
     </div>
 
-    <!-- Custom Prompt Input Modal -->
-    <div id="prompt-modal" class="modal-overlay">
+    <!-- Fast No-Auth VPS API Reference Modal -->
+    <div id="api-modal" class="modal-overlay" onclick="if(event.target===this) closeApiModal()">
+        <div class="modal-dialog modal-wide">
+            <div class="modal-header">
+                <h3 class="modal-title">Fast No-Auth VPS API</h3>
+                <button class="btn-icon" onclick="closeApiModal()">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+            <p style="font-size: 13px; color: var(--text-secondary);">
+                Direct no-auth endpoints for fast VPS-to-VPS file exchange backed by Telegram MTProto. Uploaded files automatically appear in My Drive with <code>pending</code> / <code>done</code> status tracking.
+            </p>
+            <div id="api-snippets-body" style="display: flex; flex-direction: column; gap: 10px; overflow-y: auto; max-height: 58vh;"></div>
+            <div class="modal-footer">
+                <button class="btn btn-primary" onclick="closeApiModal()">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Move Items Modal (Full Nested Tree) -->
+    <div id="move-modal" class="modal-overlay" onclick="if(event.target===this) closeMoveModal()">
+        <div class="modal-dialog">
+            <div class="modal-header">
+                <h3 id="move-modal-title" class="modal-title">Move items</h3>
+                <button class="btn-icon" onclick="closeMoveModal()">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+            <div id="move-folder-tree" class="move-tree"></div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" onclick="closeMoveModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="confirmMoveDestination()">Move here</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Prompt Modal -->
+    <div id="prompt-modal" class="modal-overlay" onclick="if(event.target===this) closePromptDialog()">
         <div class="modal-dialog">
             <div class="modal-header">
                 <h3 id="prompt-title" class="modal-title"></h3>
@@ -455,259 +560,147 @@
                 <input type="text" id="prompt-input" class="form-input" autocomplete="off">
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closePromptDialog()">Cancel</button>
-                <button id="prompt-submit-btn" class="btn btn-primary">Submit</button>
+                <button class="btn btn-ghost" onclick="closePromptDialog()">Cancel</button>
+                <button id="prompt-submit-btn" class="btn btn-primary">Save</button>
             </div>
         </div>
     </div>
 
-    <!-- Custom Danger Confirmation Modal -->
-    <div id="confirm-modal" class="modal-overlay">
+    <!-- Confirm Modal -->
+    <div id="confirm-modal" class="modal-overlay" onclick="if(event.target===this) closeConfirmDialog()">
         <div class="modal-dialog">
             <div class="modal-header">
-                <h3 id="confirm-title" class="modal-title" style="color: var(--danger);"></h3>
+                <h3 id="confirm-title" class="modal-title"></h3>
                 <button class="btn-icon" onclick="closeConfirmDialog()">
                     <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
-            <p id="confirm-message" style="color: var(--text-secondary); font-size: 0.875rem;"></p>
+            <p id="confirm-message" style="color: var(--text-secondary); font-size: 13.5px; white-space: pre-line;"></p>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeConfirmDialog()">Cancel</button>
+                <button class="btn btn-ghost" onclick="closeConfirmDialog()">Cancel</button>
                 <button id="confirm-action-btn" class="btn btn-danger">Confirm</button>
             </div>
         </div>
     </div>
 
-    <!-- Restore Blocking Overlay Modal -->
-    <div id="restore-overlay-modal" class="modal-overlay" style="z-index: 200;">
-        <div class="modal-dialog" style="max-width: 400px; text-align: center; padding: 32px 24px;">
-            <div id="restore-overlay-icon" style="color: var(--primary); margin-bottom: 16px;">
-                <svg class="icon icon-xl" viewBox="0 0 24 24" style="animation: spin 1s linear infinite;"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
-            </div>
-            <h3 id="restore-overlay-title" style="font-size: 1.15rem; font-weight: 700; margin-bottom: 8px;">Restoring Database...</h3>
-            <p id="restore-overlay-msg" style="font-size: 0.85rem; color: var(--text-secondary);">
-                Please do not close this browser window. Draining connections and replacing SQLite files.
-            </p>
-        </div>
-    </div>
-
-    <!-- Interactive Help & Guide Modal -->
-    <div id="help-modal" class="modal-overlay" onclick="if(event.target===this) closeHelpModal()">
-        <div class="modal-dialog" style="max-width: 580px; max-height: 90vh; overflow-y: auto;">
-            <div class="modal-header">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <div style="color: var(--primary);">
-                        <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                    </div>
-                    <div>
-                        <h3 class="modal-title">Cara Kerja &amp; Panduan TeleDrive</h3>
-                        <p style="font-size: 0.775rem; color: var(--text-muted); margin-top: 2px;">Ringkasan cara kerja dan aturan sistem penyimpanan awan Telegram</p>
-                    </div>
-                </div>
-                <button class="btn-icon" onclick="closeHelpModal()" title="Close">
-                    <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-                </button>
-            </div>
-
-            <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 10px;">
-                <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px;">
-                    <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
-                        <span>⚡ 1. Apa itu TeleDrive?</span>
-                    </div>
-                    <p style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 6px; line-height: 1.5;">
-                        TeleDrive menyulap akun Telegram Anda menjadi media penyimpanan awan tak terbatas. File dialirkan langsung (zero-spool) dari browser ke data center Telegram tanpa membebani hard disk server Anda.
-                    </p>
-                </div>
-
-                <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px;">
-                    <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
-                        <span>📦 2. Kapasitas &amp; Batasan Akun</span>
-                    </div>
-                    <p style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 6px; line-height: 1.5;">
-                        Akun Reguler: hingga <strong>2.0 GB / file</strong>.<br>
-                        Akun Telegram Premium: hingga <strong>4.0 GB / file</strong>.<br>
-                        Total file dan kapasitas penyimpanan: <strong>Tanpa batas (Unlimited)</strong>.
-                    </p>
-                </div>
-
-                <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px;">
-                    <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
-                        <span>🛡️ 3. Safe Mode &amp; Kepatuhan Telegram ToS</span>
-                    </div>
-                    <p style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 6px; line-height: 1.5;">
-                        TeleDrive menjaga akun utama Anda tetap aman dari risiko banned dengan antrean upload sekuensial (1 transfer aktif), jeda koneksi adaptif 30ms, dan penanganan flood wait otomatis.
-                    </p>
-                </div>
-
-                <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px;">
-                    <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
-                        <span>💾 4. Brankas &amp; Pemulihan Database</span>
-                    </div>
-                    <p style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 6px; line-height: 1.5;">
-                        Seluruh file tersimpan di channel private <code>TeleDrive Vault</code>. Struktur folder dapat dicadangkan dan dipulihkan kapan saja melalui menu <strong>Snapshots</strong> di sidebar.
-                    </p>
-                </div>
-
-                <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px;">
-                    <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; justify-content: space-between;">
-                        <span style="display: flex; align-items: center; gap: 6px;">☕ 5. Dukung Proyek TeleDrive</span>
-                        <a href="https://saweria.co/herliansyah26" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="font-size: 0.725rem; padding: 3px 10px; text-decoration: none; background: #faad14; color: #111; border: none; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
-                            <span>Traktir di Saweria</span> &rarr;
-                        </a>
-                    </div>
-                    <p style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 6px; line-height: 1.5;">
-                        TeleDrive adalah perangkat lunak open-source gratis dan tanpa iklan. Jika aplikasi ini membantu produktivitas dan penyimpanan awan Anda, dukungan sukarela Anda sangat berharga untuk pemeliharaan server dan pengembangan fitur selanjutnya.
-                    </p>
-                </div>
-            </div>
-
-            <div class="modal-footer" style="margin-top: 18px; justify-content: space-between; align-items: center;">
-                <a href="https://github.com/herliansyah/teledrive/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="font-size: 0.8rem; text-decoration: none;">
-                    📖 Buka Panduan Lengkap
-                </a>
-                <button class="btn btn-primary" onclick="closeHelpModal()">
-                    Mengerti
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Move Items Modal -->
-    <div id="move-modal" class="modal-overlay">
-        <div class="modal-dialog">
-            <div class="modal-header">
-                <h3 class="modal-title">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
-                    <span id="move-modal-title">Move Items</span>
-                </h3>
-                <button class="btn-icon" onclick="closeMoveModal()">
-                    <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-                </button>
-            </div>
-            <p style="color: var(--text-secondary); font-size: 0.875rem; margin-bottom: 12px;">
-                Select destination Virtual Folder:
-            </p>
-            <div id="move-folder-tree" style="max-height: 260px; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 8px; background: var(--bg-base);">
-                <!-- Populated dynamically -->
-            </div>
-            <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
-                <button class="btn btn-secondary" onclick="closeMoveModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="confirmMoveDestination()">Move Here</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Floating Bulk Action Bar -->
-    <div id="bulk-action-bar" class="bulk-action-bar" style="display: none;">
-        <div class="bulk-action-info">
-            <span id="bulk-selected-count">0</span> item(s) selected
-        </div>
-        <div class="bulk-action-buttons">
-            <button class="btn btn-secondary" onclick="openBatchMoveModal()" style="font-size: 0.8rem; padding: 5px 12px;">
-                <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
-                <span>Move</span>
-            </button>
-            <button class="btn btn-danger" onclick="batchTrashSelected()" style="font-size: 0.8rem; padding: 5px 12px;">
-                <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                <span>Trash</span>
-            </button>
-            <button class="btn btn-secondary" onclick="deselectAll()" style="font-size: 0.8rem; padding: 5px 12px;">
-                <span>Deselect All</span>
-            </button>
-        </div>
-    </div>
-
     <!-- Upload Conflict Modal -->
     <div id="conflict-modal" class="modal-overlay">
-        <div class="modal-dialog" style="max-width: 440px;">
+        <div class="modal-dialog">
             <div class="modal-header">
-                <h3 class="modal-title">
-                    <svg class="icon icon-sm" style="color: #f59e0b;" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                    <span>File Already Exists</span>
-                </h3>
+                <h3 class="modal-title">File already exists</h3>
             </div>
-            <p id="conflict-message" style="color: var(--text-secondary); font-size: 0.875rem; line-height: 1.5; word-break: break-all;">
-                An item with this name already exists in this folder.
-            </p>
-            <div style="margin-top: 4px; margin-bottom: 6px;">
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 0.825rem; color: var(--text-muted); cursor: pointer;">
-                    <input type="checkbox" id="conflict-apply-all" style="cursor: pointer;">
-                    <span>Apply to all remaining conflicts</span>
-                </label>
-            </div>
-            <div class="modal-footer" style="flex-direction: column; gap: 8px; width: 100%;">
-                <div style="display: flex; gap: 8px; width: 100%;">
-                    <button class="btn btn-primary" style="flex: 1;" onclick="resolveConflict('replace')">Replace</button>
-                    <button class="btn btn-secondary" style="flex: 1;" onclick="resolveConflict('keep_both')">Keep Both</button>
-                </div>
-                <button class="btn btn-secondary" style="width: 100%; font-size: 0.8rem;" onclick="resolveConflict('skip')">Skip File</button>
+            <p id="conflict-message" style="color: var(--text-secondary); font-size: 13.5px; word-break: break-word;"></p>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); cursor: pointer;">
+                <input type="checkbox" id="conflict-apply-all" style="accent-color: var(--accent);">
+                <span>Apply to all remaining conflicts</span>
+            </label>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" onclick="resolveConflict('skip')">Skip</button>
+                <button class="btn btn-secondary" onclick="resolveConflict('keep_both')">Keep both</button>
+                <button class="btn btn-primary" onclick="resolveConflict('replace')">Replace</button>
             </div>
         </div>
     </div>
 
     <!-- Changelog Modal -->
     <div id="changelog-modal" class="modal-overlay" onclick="if(event.target===this) closeChangelogModal()">
-        <div class="modal-dialog" style="max-width: 720px; width: 92%; max-height: 85vh; display: flex; flex-direction: column;">
+        <div class="modal-dialog modal-wide">
             <div class="modal-header">
-                <h3 class="modal-title">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                    <span>TeleDrive Changelog</span>
-                </h3>
+                <h3 class="modal-title">Changelog</h3>
                 <button class="btn-icon" onclick="closeChangelogModal()">
                     <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
-            <div id="changelog-body" class="changelog-container">
-                Loading changelog...
-            </div>
+            <div id="changelog-body" class="changelog-container">Loading changelog...</div>
             <div class="modal-footer" style="justify-content: space-between;">
-                <span id="changelog-version-tag" style="font-size: 0.75rem; color: var(--text-muted);">Installed: v1.6.0</span>
-                <button class="btn btn-secondary" onclick="closeChangelogModal()">Close</button>
+                <span id="changelog-version-tag" style="font-size: 12px; color: var(--text-muted);">Installed: v{{if .Version}}{{.Version}}{{else}}1.6.0{{end}}</span>
+                <button class="btn btn-primary" onclick="closeChangelogModal()">Close</button>
             </div>
         </div>
     </div>
 
     <!-- Update Modal -->
-    <div id="update-modal" class="modal-overlay">
-        <div class="modal-dialog" style="max-width: 480px;">
+    <div id="update-modal" class="modal-overlay" onclick="if(event.target===this) closeUpdateModal()">
+        <div class="modal-dialog">
             <div class="modal-header">
-                <h3 class="modal-title">
-                    <svg class="icon icon-sm" style="color: var(--primary);" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                    <span>TeleDrive Software Update</span>
-                </h3>
+                <h3 class="modal-title">Software update</h3>
                 <button class="btn-icon" onclick="closeUpdateModal()">
                     <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
             <div id="update-modal-content">
-                <p id="update-summary" style="font-size: 0.9rem; color: var(--text-primary); margin-bottom: 8px;">
-                    A new version of TeleDrive is available!
-                </p>
-                <div style="background: var(--bg-base); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 12px;">
-                    <div style="display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 4px;">
-                        <span style="color: var(--text-muted);">Installed Version:</span>
-                        <strong id="update-current-ver">v1.6.0</strong>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 0.8rem;">
-                        <span style="color: var(--text-muted);">Latest Version:</span>
-                        <strong id="update-latest-ver" style="color: var(--primary);">-</strong>
-                    </div>
+                <div style="display: flex; justify-content: space-between; font-size: 13px; padding: 10px 12px; background: var(--bg-surface-2); border-radius: var(--radius-sm); margin-bottom: 12px;">
+                    <span>Current: <strong id="update-current-ver"></strong></span>
+                    <span>Latest: <strong id="update-latest-ver" style="color: var(--accent);"></strong></span>
                 </div>
-                <div id="update-release-notes" style="max-height: 150px; overflow-y: auto; font-size: 0.8rem; color: var(--text-secondary); background: var(--bg-base); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 12px; white-space: pre-wrap;">
-                </div>
+                <pre id="update-release-notes" class="code-preview" style="max-height: 200px; overflow-y: auto; padding: 10px; background: var(--bg-surface-2); border-radius: var(--radius-sm);"></pre>
             </div>
-            <div id="update-progress-container" style="display: none; text-align: center; padding: 16px 0;">
-                <p id="update-status-text" style="font-size: 0.85rem; font-weight: 600; color: var(--primary);">Updating TeleDrive and restarting server...</p>
-                <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 6px;">Please wait while the page reconnects automatically.</p>
+            <div id="update-progress-container" style="display: none; text-align: center; padding: 20px 0;">
+                <svg class="icon icon-lg" style="animation: spin 1s linear infinite; color: var(--accent); margin-bottom: 10px;" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
+                <p id="update-status-text" style="font-size: 13.5px; color: var(--text-secondary);">Downloading update and restarting...</p>
             </div>
             <div class="modal-footer" id="update-modal-footer">
-                <button class="btn btn-secondary" onclick="closeUpdateModal()">Later</button>
-                <button class="btn btn-primary" id="btn-apply-update" onclick="applyUpdate()">Update Now</button>
+                <button class="btn btn-ghost" onclick="closeUpdateModal()">Later</button>
+                <button class="btn btn-primary" onclick="applyUpdate()">Update &amp; restart</button>
             </div>
         </div>
     </div>
 
-    <!-- Scripts -->
-    <script src="/static/app.js?v=2"></script>
+    <!-- Help Modal -->
+    <div id="help-modal" class="modal-overlay" onclick="if(event.target===this) closeHelpModal()">
+        <div class="modal-dialog modal-wide">
+            <div class="modal-header">
+                <h3 class="modal-title">TeleDrive Guide &amp; Shortcuts</h3>
+                <button class="btn-icon" onclick="closeHelpModal()">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; overflow-y: auto; max-height: 60vh;">
+                <div class="api-snippet-block">
+                    <div class="api-snippet-head">Storage &amp; Limits</div>
+                    <p style="font-size: 12.5px; color: var(--text-secondary);">
+                        Files stream directly into your private <code>TeleDrive Vault</code> Telegram channel with AES-CTR encryption (up to 2 GB/file regular, 4 GB/file Premium).
+                    </p>
+                </div>
+                <div class="api-snippet-block">
+                    <div class="api-snippet-head">Safe Mode &amp; Auto-Reconnect</div>
+                    <p style="font-size: 12.5px; color: var(--text-secondary);">
+                        Sequential upload queue, adaptive 30ms pacing, automatic FLOOD_WAIT &amp; transient error retries, and persistent MTProto auto-reconnect.
+                    </p>
+                </div>
+                <div class="api-snippet-block">
+                    <div class="api-snippet-head">Keyboard Shortcuts</div>
+                    <p style="font-size: 12.5px; color: var(--text-secondary); line-height: 1.7;">
+                        <code>/</code> Focus search &bull; <code>Esc</code> Close modal / menu<br>
+                        <code>F2</code> Rename selected &bull; <code>Del</code> Move to trash<br>
+                        <code>Ctrl/Cmd + A</code> Select all &bull; <code>Right-click</code> Actions
+                    </p>
+                </div>
+                <div class="api-snippet-block">
+                    <div class="api-snippet-head">Fast No-Auth VPS API</div>
+                    <p style="font-size: 12.5px; color: var(--text-secondary);">
+                        Use <code>/api/v1/files</code> and <code>/raw/&lt;path&gt;</code> for direct curl transfers without cookies. Click <strong>VPS API</strong> in the top bar for ready-to-copy snippets.
+                    </p>
+                </div>
+            </div>
+            <div class="modal-footer" style="justify-content: space-between;">
+                <a href="https://github.com/herliansyah/teledrive/blob/main/docs/USER_GUIDE.md" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Full documentation</a>
+                <button class="btn btn-primary" onclick="closeHelpModal()">Got it</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Restore Blocking Overlay Modal -->
+    <div id="restore-overlay-modal" class="modal-overlay" style="z-index: 250;">
+        <div class="modal-dialog" style="max-width: 380px; text-align: center; padding: 28px 24px;">
+            <div style="color: var(--accent);">
+                <svg class="icon icon-xl" viewBox="0 0 24 24" style="animation: spin 1s linear infinite;"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
+            </div>
+            <h3 id="restore-overlay-title" style="font-size: 17px; font-weight: 500;">Restoring database...</h3>
+            <p id="restore-overlay-msg" style="font-size: 13px; color: var(--text-secondary);">Please keep this tab open while the SQLite snapshot is applied.</p>
+        </div>
+    </div>
+
+    <script src="/static/app.js?v=3"></script>
 </body>
 </html>

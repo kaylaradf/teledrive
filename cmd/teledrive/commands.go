@@ -197,17 +197,8 @@ func runServer(cfg *app.Config) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Start MTProto client in background
-	go func() {
-		err := mgr.Run(ctx, func(runCtx context.Context) error {
-			_ = mgr.EnsureStorageChannel(runCtx)
-			<-runCtx.Done()
-			return nil
-		})
-		if err != nil && ctx.Err() == nil {
-			fmt.Fprintf(os.Stderr, "MTProto background runner stopped: %v\n", err)
-		}
-	}()
+	// Start self-healing persistent MTProto client supervisor in background
+	mgr.StartBackground(ctx)
 
 	startPort, _ := strconv.Atoi(cfg.Port)
 	if startPort <= 0 {
@@ -352,7 +343,12 @@ func runUploadDir(cfg *app.Config, database *db.DB, mgr *telegram.ClientManager,
 	}
 	folderMap["."] = topID
 
-	count := 0
+	type fileTask struct {
+		path     string
+		folderID string
+	}
+	var tasks []fileTask
+
 	err = filepath.WalkDir(cleanDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -378,29 +374,60 @@ func runUploadDir(cfg *app.Config, database *db.DB, mgr *telegram.ClientManager,
 
 		parentRel := filepath.Dir(rel)
 		targetFolderID := folderMap[parentRel]
-		uploadSingleFile(cfg, database, mgr, limiter, path, &targetFolderID)
-		count++
+		tasks = append(tasks, fileTask{path: path, folderID: targetFolderID})
+		return nil
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "\nDirectory walk error: %v\n", err)
+		return
+	}
+
+	ctx := context.Background()
+	count := 0
+	err = mgr.Run(ctx, func(runCtx context.Context) error {
+		if err := mgr.EnsureStorageChannel(runCtx); err != nil {
+			return err
+		}
+		for _, task := range tasks {
+			fID := task.folderID
+			if uErr := uploadSingleFileConnected(runCtx, cfg, database, mgr, limiter, task.path, &fID); uErr != nil {
+				fmt.Fprintf(os.Stderr, "\nUpload failed for %s: %v\n", task.path, uErr)
+				continue
+			}
+			count++
+		}
 		return nil
 	})
 
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "\nDirectory upload error: %v\n", err)
 	} else {
-		fmt.Printf("\n✓ Directory upload complete! (%d files processed)\n", count)
+		fmt.Printf("\n✓ Directory upload complete! (%d/%d files uploaded)\n", count, len(tasks))
 	}
 }
 
 func uploadSingleFile(cfg *app.Config, database *db.DB, mgr *telegram.ClientManager, limiter *telegram.SafeLimiter, filePath string, folderID *string) {
+	ctx := context.Background()
+	err := mgr.Run(ctx, func(runCtx context.Context) error {
+		if err := mgr.EnsureStorageChannel(runCtx); err != nil {
+			return err
+		}
+		return uploadSingleFileConnected(runCtx, cfg, database, mgr, limiter, filePath, folderID)
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "\nUpload failed for %s: %v\n", filepath.Base(filePath), err)
+	}
+}
+
+func uploadSingleFileConnected(ctx context.Context, cfg *app.Config, database *db.DB, mgr *telegram.ClientManager, limiter *telegram.SafeLimiter, filePath string, folderID *string) error {
 	fileInfo, err := os.Stat(filePath)
 	if err != nil {
-		fmt.Printf("Error accessing file %s: %v\n", filePath, err)
-		return
+		return fmt.Errorf("access file %s: %w", filePath, err)
 	}
 
 	f, err := os.Open(filePath)
 	if err != nil {
-		fmt.Printf("Error opening file: %v\n", err)
-		return
+		return fmt.Errorf("open file: %w", err)
 	}
 	defer f.Close()
 
@@ -412,36 +439,28 @@ func uploadSingleFile(cfg *app.Config, database *db.DB, mgr *telegram.ClientMana
 	encKey, encIV := crypto.DeriveFileStreamKeyAndIV(cfg.SecretKey, fileUID)
 	encReader, encErr := crypto.EncryptStream(f, encKey, encIV, 0)
 	if encErr != nil {
-		fmt.Fprintf(os.Stderr, "Encryption initialization failed: %v\n", encErr)
-		return
+		return fmt.Errorf("encryption initialization failed: %w", encErr)
 	}
 
 	fmt.Printf("Uploading %s (%.2f MB) [Zero-Knowledge Encrypted]...\n", fileName, float64(size)/(1024*1024))
 
-	ctx := context.Background()
-	err = mgr.Run(ctx, func(runCtx context.Context) error {
-		if err := mgr.EnsureStorageChannel(runCtx); err != nil {
-			return err
-		}
-
-		msgID, docID, accessHash, shaHex, err := mgr.UploadFromReader(runCtx, encReader, size, fileName, mimeType, limiter, func(uploaded, total int64) {
+	msgID, docID, accessHash, shaHex, err := mgr.UploadFromReader(ctx, encReader, size, fileName, mimeType, limiter, func(uploaded, total int64) {
+		if total > 0 {
 			pct := float64(uploaded) / float64(total) * 100
 			fmt.Printf("\rProgress: %.1f%% (%d / %d bytes)", pct, uploaded, total)
-		})
-		if err != nil {
-			return err
 		}
-
-		_, err = database.CreateFileWithID(fileUID, folderID, fileName, size, mimeType, msgID, strconv.FormatInt(docID, 10), strconv.FormatInt(accessHash, 10), shaHex, 1)
-		return err
 	})
-
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "\nUpload failed for %s: %v\n", fileName, err)
-		return
+		return err
+	}
+
+	_, err = database.CreateFileWithID(fileUID, folderID, fileName, size, mimeType, msgID, strconv.FormatInt(docID, 10), strconv.FormatInt(accessHash, 10), shaHex, 1)
+	if err != nil {
+		return err
 	}
 
 	fmt.Printf("\n✓ %s safely stored in Telegram Storage Channel.\n", fileName)
+	return nil
 }
 
 func runUpdate(cfg *app.Config) {

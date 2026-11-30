@@ -49,7 +49,7 @@ func (m *ClientManager) UploadSnapshot(ctx context.Context, gzPath string, limit
 	}
 
 	// Pin the newest backup message in the Storage Channel
-	_, err = m.api.MessagesUpdatePinnedMessage(ctx, &tg.MessagesUpdatePinnedMessageRequest{
+	_, err = m.API().MessagesUpdatePinnedMessage(ctx, &tg.MessagesUpdatePinnedMessageRequest{
 		Peer: &tg.InputPeerChannel{
 			ChannelID:  channelID,
 			AccessHash: accessHash,
@@ -82,7 +82,7 @@ func (m *ClientManager) ListSnapshotsForPeer(ctx context.Context, channelID, acc
 		AccessHash: accessHash,
 	}
 
-	history, err := m.api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
+	history, err := m.API().MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
 		Peer:  peer,
 		Limit: 100,
 	})
@@ -150,7 +150,7 @@ func (m *ClientManager) PruneSnapshots(ctx context.Context, keepCount int) error
 		return err
 	}
 
-	_, err = m.api.ChannelsDeleteMessages(ctx, &tg.ChannelsDeleteMessagesRequest{
+	_, err = m.API().ChannelsDeleteMessages(ctx, &tg.ChannelsDeleteMessagesRequest{
 		Channel: &tg.InputChannel{
 			ChannelID:  channelID,
 			AccessHash: accessHash,
@@ -167,7 +167,7 @@ func (m *ClientManager) RestoreSnapshotByID(ctx context.Context, messageID int, 
 		return err
 	}
 
-	res, err := m.api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
+	res, err := m.API().ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
 		Channel: &tg.InputChannel{
 			ChannelID:  channelID,
 			AccessHash: accessHash,
@@ -221,7 +221,7 @@ func (m *ClientManager) DownloadSnapshotByID(ctx context.Context, messageID int,
 		return err
 	}
 
-	res, err := m.api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
+	res, err := m.API().ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
 		Channel: &tg.InputChannel{
 			ChannelID:  channelID,
 			AccessHash: accessHash,
@@ -264,7 +264,7 @@ func (m *ClientManager) DeleteMessages(ctx context.Context, messageIDs ...int) e
 		return err
 	}
 
-	_, err = m.api.ChannelsDeleteMessages(ctx, &tg.ChannelsDeleteMessagesRequest{
+	_, err = m.API().ChannelsDeleteMessages(ctx, &tg.ChannelsDeleteMessagesRequest{
 		Channel: &tg.InputChannel{
 			ChannelID:  channelID,
 			AccessHash: accessHash,

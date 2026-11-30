@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gotd/td/telegram/downloader"
 	"github.com/gotd/td/tg"
 )
 
@@ -68,16 +67,69 @@ func ParseRange(rangeHeader string, fileSize int64) (int64, int64, bool, error) 
 	return start, end, true, nil
 }
 
-// DownloadFull streams the complete document from Telegram to an io.Writer.
-func (m *ClientManager) DownloadFull(ctx context.Context, docID, accessHash int64, w io.Writer) error {
+// DownloadFull streams the complete document from Telegram to an io.Writer with per-chunk retry and FloodWait protection.
+func (m *ClientManager) DownloadFull(ctx context.Context, docID, accessHash int64, w io.Writer, limiters ...*SafeLimiter) error {
 	location := &tg.InputDocumentFileLocation{
 		ID:         docID,
 		AccessHash: accessHash,
 	}
 
-	d := downloader.NewDownloader()
-	_, err := d.Download(m.api, location).Stream(ctx, w)
-	return err
+	var limiter *SafeLimiter
+	if len(limiters) > 0 && limiters[0] != nil {
+		limiter = limiters[0]
+	} else {
+		limiter = NewSafeLimiter()
+	}
+
+	const chunkSize = 512 * 1024 // 512 KB per MTProto getFile part
+	var currOffset int64
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		var res tg.UploadFileClass
+		err := limiter.ExecuteWithFloodWait(ctx, func() error {
+			var rErr error
+			res, rErr = m.API().UploadGetFile(ctx, &tg.UploadGetFileRequest{
+				Location: location,
+				Offset:   currOffset,
+				Limit:    chunkSize,
+			})
+			return rErr
+		})
+		if err != nil {
+			return fmt.Errorf("upload.getFile offset %d: %w", currOffset, err)
+		}
+
+		var bytesData []byte
+		switch f := res.(type) {
+		case *tg.UploadFile:
+			bytesData = f.Bytes
+		default:
+			return fmt.Errorf("unsupported upload file response type: %T", res)
+		}
+
+		if len(bytesData) == 0 {
+			break
+		}
+
+		if _, err := w.Write(bytesData); err != nil {
+			return err
+		}
+
+		currOffset += int64(len(bytesData))
+		if len(bytesData) < chunkSize {
+			break
+		}
+
+		if err := limiter.Pace(ctx); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // DecryptorFunc defines a transformer that decrypts a chunk of bytes fetched at a specific offset.
@@ -88,6 +140,9 @@ func (m *ClientManager) DownloadRange(ctx context.Context, docID, accessHash int
 	location := &tg.InputDocumentFileLocation{
 		ID:         docID,
 		AccessHash: accessHash,
+	}
+	if limiter == nil {
+		limiter = NewSafeLimiter()
 	}
 
 	const chunkSize = 512 * 1024 // 512 KB per MTProto getFile part
@@ -102,7 +157,7 @@ func (m *ClientManager) DownloadRange(ctx context.Context, docID, accessHash int
 		var res tg.UploadFileClass
 		err := limiter.ExecuteWithFloodWait(ctx, func() error {
 			var rErr error
-			res, rErr = m.api.UploadGetFile(ctx, &tg.UploadGetFileRequest{
+			res, rErr = m.API().UploadGetFile(ctx, &tg.UploadGetFileRequest{
 				Location: location,
 				Offset:   currOffset,
 				Limit:    chunkSize,
@@ -156,7 +211,9 @@ func (m *ClientManager) DownloadRange(ctx context.Context, docID, accessHash int
 			break
 		}
 
-		_ = limiter.Pace(ctx)
+		if err := limiter.Pace(ctx); err != nil {
+			return err
+		}
 	}
 
 	return nil

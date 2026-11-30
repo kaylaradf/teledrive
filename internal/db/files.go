@@ -24,6 +24,7 @@ type File struct {
 	ID                 string     `json:"id"`
 	FolderID           *string    `json:"folder_id"`
 	Name               string     `json:"name"`
+	Path               string     `json:"path,omitempty"`
 	Size               int64      `json:"size"`
 	MimeType           string     `json:"mime_type"`
 	TelegramMessageID  int        `json:"telegram_message_id"`
@@ -31,9 +32,27 @@ type File struct {
 	TelegramAccessHash string     `json:"telegram_access_hash"`
 	SHA256             string     `json:"sha256"`
 	IsEncrypted        int        `json:"is_encrypted"`
+	Status             string     `json:"status"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
 	DeletedAt          *time.Time `json:"deleted_at,omitempty"`
+}
+
+const fileSelectCols = `id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, COALESCE(status, 'pending'), created_at, updated_at, deleted_at`
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanFile(s rowScanner) (File, error) {
+	var f File
+	err := s.Scan(
+		&f.ID, &f.FolderID, &f.Name, &f.Size, &f.MimeType,
+		&f.TelegramMessageID, &f.TelegramFileID, &f.TelegramAccessHash,
+		&f.SHA256, &f.IsEncrypted, &f.Status,
+		&f.CreatedAt, &f.UpdatedAt, &f.DeletedAt,
+	)
+	return f, err
 }
 
 type UploadSession struct {
@@ -116,6 +135,25 @@ func (d *DB) ListFolders(parentID *string) ([]Folder, error) {
 	return folders, rows.Err()
 }
 
+// ListAllFolders returns all active (non-trashed) folders across the entire hierarchy.
+func (d *DB) ListAllFolders() ([]Folder, error) {
+	rows, err := d.Query("SELECT id, parent_id, name, created_at, updated_at, deleted_at FROM folders WHERE deleted_at IS NULL ORDER BY name ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var folders []Folder
+	for rows.Next() {
+		var f Folder
+		if err := rows.Scan(&f.ID, &f.ParentID, &f.Name, &f.CreatedAt, &f.UpdatedAt, &f.DeletedAt); err != nil {
+			return nil, err
+		}
+		folders = append(folders, f)
+	}
+	return folders, rows.Err()
+}
+
 // RenameFolder updates the name of a folder.
 func (d *DB) RenameFolder(id, newName string) error {
 	_, err := d.Exec("UPDATE folders SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", newName, id)
@@ -164,21 +202,45 @@ func (d *DB) FindFolderByName(name string, parentID *string) (*Folder, error) {
 func (d *DB) FindFileByName(name string, folderID *string) (*File, error) {
 	var row *sql.Row
 	if folderID == nil {
-		row = d.QueryRow(`
-			SELECT id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, created_at, updated_at, deleted_at
-			FROM files WHERE name = ? AND folder_id IS NULL AND deleted_at IS NULL
-		`, name)
+		row = d.QueryRow("SELECT "+fileSelectCols+" FROM files WHERE name = ? AND folder_id IS NULL AND deleted_at IS NULL", name)
 	} else {
-		row = d.QueryRow(`
-			SELECT id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, created_at, updated_at, deleted_at
-			FROM files WHERE name = ? AND folder_id = ? AND deleted_at IS NULL
-		`, name, *folderID)
+		row = d.QueryRow("SELECT "+fileSelectCols+" FROM files WHERE name = ? AND folder_id = ? AND deleted_at IS NULL", name, *folderID)
 	}
-	var f File
-	if err := row.Scan(&f.ID, &f.FolderID, &f.Name, &f.Size, &f.MimeType, &f.TelegramMessageID, &f.TelegramFileID, &f.TelegramAccessHash, &f.SHA256, &f.IsEncrypted, &f.CreatedAt, &f.UpdatedAt, &f.DeletedAt); err != nil {
+	f, err := scanFile(row)
+	if err != nil {
 		return nil, err
 	}
 	return &f, nil
+}
+
+// EnsureFolderPath creates any missing virtual folders along a slash-separated directory path (e.g. "vps1/backups").
+// Returns nil if virtualDir is empty or root.
+func (d *DB) EnsureFolderPath(virtualDir string) (*string, error) {
+	cleaned := strings.Trim(path.Clean("/"+virtualDir), "/")
+	if cleaned == "" || cleaned == "." {
+		return nil, nil
+	}
+
+	parts := strings.Split(cleaned, "/")
+	var currentParent *string
+	for _, seg := range parts {
+		if seg == "" || seg == "." || seg == ".." {
+			continue
+		}
+		existing, err := d.FindFolderByName(seg, currentParent)
+		if err == nil && existing != nil {
+			id := existing.ID
+			currentParent = &id
+			continue
+		}
+		created, err := d.CreateFolder(seg, currentParent)
+		if err != nil {
+			return nil, fmt.Errorf("ensure folder segment %q: %w", seg, err)
+		}
+		id := created.ID
+		currentParent = &id
+	}
+	return currentParent, nil
 }
 
 // ResolvePath resolves a virtual clean path (e.g. "/Projects/notes.txt") to a Folder, a File, or os.ErrNotExist.
@@ -300,15 +362,69 @@ func (d *DB) CreateFile(folderID *string, name string, size int64, mimeType stri
 
 // GetFile retrieves a file by ID.
 func (d *DB) GetFile(id string) (*File, error) {
-	row := d.QueryRow(`
-		SELECT id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, created_at, updated_at, deleted_at
-		FROM files WHERE id = ?
-	`, id)
-	var f File
-	if err := row.Scan(&f.ID, &f.FolderID, &f.Name, &f.Size, &f.MimeType, &f.TelegramMessageID, &f.TelegramFileID, &f.TelegramAccessHash, &f.SHA256, &f.IsEncrypted, &f.CreatedAt, &f.UpdatedAt, &f.DeletedAt); err != nil {
+	row := d.QueryRow("SELECT "+fileSelectCols+" FROM files WHERE id = ?", id)
+	f, err := scanFile(row)
+	if err != nil {
 		return nil, err
 	}
+	f.Path = d.BuildVirtualPath(&f)
 	return &f, nil
+}
+
+// buildFolderPathMap creates a lookup map of folder ID -> full virtual directory path (e.g. "vps1/backups").
+func (d *DB) buildFolderPathMap() map[string]string {
+	folders, err := d.ListAllFolders()
+	if err != nil {
+		return map[string]string{}
+	}
+	byID := make(map[string]Folder, len(folders))
+	for _, f := range folders {
+		byID[f.ID] = f
+	}
+	resolved := make(map[string]string, len(folders))
+	var resolve func(id string, depth int) string
+	resolve = func(id string, depth int) string {
+		if depth > 64 {
+			return ""
+		}
+		if p, ok := resolved[id]; ok {
+			return p
+		}
+		f, ok := byID[id]
+		if !ok {
+			return ""
+		}
+		if f.ParentID == nil || *f.ParentID == "" {
+			resolved[id] = f.Name
+			return f.Name
+		}
+		parentPath := resolve(*f.ParentID, depth+1)
+		if parentPath == "" {
+			resolved[id] = f.Name
+		} else {
+			resolved[id] = parentPath + "/" + f.Name
+		}
+		return resolved[id]
+	}
+	for id := range byID {
+		resolve(id, 0)
+	}
+	return resolved
+}
+
+// BuildVirtualPath returns the full virtual path of a file (e.g. "vps1/backups/data.tar.gz").
+func (d *DB) BuildVirtualPath(f *File) string {
+	if f == nil {
+		return ""
+	}
+	if f.FolderID == nil || *f.FolderID == "" {
+		return f.Name
+	}
+	pathMap := d.buildFolderPathMap()
+	if dir, ok := pathMap[*f.FolderID]; ok && dir != "" {
+		return dir + "/" + f.Name
+	}
+	return f.Name
 }
 
 // ListFiles returns all files within a specific folder excluding trashed files.
@@ -316,26 +432,30 @@ func (d *DB) ListFiles(folderID *string) ([]File, error) {
 	var rows *sql.Rows
 	var err error
 	if folderID == nil {
-		rows, err = d.Query(`
-			SELECT id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, created_at, updated_at, deleted_at
-			FROM files WHERE folder_id IS NULL AND deleted_at IS NULL ORDER BY name ASC
-		`)
+		rows, err = d.Query("SELECT " + fileSelectCols + " FROM files WHERE folder_id IS NULL AND deleted_at IS NULL ORDER BY name ASC")
 	} else {
-		rows, err = d.Query(`
-			SELECT id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, created_at, updated_at, deleted_at
-			FROM files WHERE folder_id = ? AND deleted_at IS NULL ORDER BY name ASC
-		`, *folderID)
+		rows, err = d.Query("SELECT "+fileSelectCols+" FROM files WHERE folder_id = ? AND deleted_at IS NULL ORDER BY name ASC", *folderID)
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
+	pathMap := d.buildFolderPathMap()
 	var files []File
 	for rows.Next() {
-		var f File
-		if err := rows.Scan(&f.ID, &f.FolderID, &f.Name, &f.Size, &f.MimeType, &f.TelegramMessageID, &f.TelegramFileID, &f.TelegramAccessHash, &f.SHA256, &f.IsEncrypted, &f.CreatedAt, &f.UpdatedAt, &f.DeletedAt); err != nil {
+		f, err := scanFile(rows)
+		if err != nil {
 			return nil, err
+		}
+		if f.FolderID != nil {
+			if dir := pathMap[*f.FolderID]; dir != "" {
+				f.Path = dir + "/" + f.Name
+			} else {
+				f.Path = f.Name
+			}
+		} else {
+			f.Path = f.Name
 		}
 		files = append(files, f)
 	}
@@ -352,6 +472,121 @@ func (d *DB) RenameFile(id, newName string) error {
 func (d *DB) MoveFile(id string, newFolderID *string) error {
 	_, err := d.Exec("UPDATE files SET folder_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", newFolderID, id)
 	return err
+}
+
+// UpdateFileStatus sets the transfer status of a file ("pending" or "done").
+func (d *DB) UpdateFileStatus(id, status string) error {
+	if status != "pending" && status != "done" {
+		return fmt.Errorf("invalid status %q: must be 'pending' or 'done'", status)
+	}
+	res, err := d.Exec("UPDATE files SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL", status, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// StorageStats holds aggregate active file counts, byte totals, and trash item count.
+type StorageStats struct {
+	TotalFiles   int   `json:"total_files"`
+	TotalBytes   int64 `json:"total_bytes"`
+	PendingCount int   `json:"pending_count"`
+	DoneCount    int   `json:"done_count"`
+	TrashCount   int   `json:"trash_count"`
+}
+
+// GetStorageStats returns aggregate counts and storage size for active and trashed items.
+func (d *DB) GetStorageStats() (*StorageStats, error) {
+	var st StorageStats
+	err := d.QueryRow(`
+		SELECT
+			COUNT(1),
+			COALESCE(SUM(size), 0),
+			COALESCE(SUM(CASE WHEN COALESCE(status, 'pending') = 'pending' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0)
+		FROM files WHERE deleted_at IS NULL
+	`).Scan(&st.TotalFiles, &st.TotalBytes, &st.PendingCount, &st.DoneCount)
+	if err != nil {
+		return nil, err
+	}
+
+	var trashFiles, trashFolders int
+	_ = d.QueryRow("SELECT COUNT(1) FROM files WHERE deleted_at IS NOT NULL").Scan(&trashFiles)
+	_ = d.QueryRow("SELECT COUNT(1) FROM folders WHERE deleted_at IS NOT NULL").Scan(&trashFolders)
+	st.TrashCount = trashFiles + trashFolders
+	return &st, nil
+}
+
+// ListFilesV1 lists active files with optional name/path substring search, status filter, and pagination.
+func (d *DB) ListFilesV1(q, status string, limit, offset int) ([]File, *StorageStats, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	stats, err := d.GetStorageStats()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	querySQL := "SELECT " + fileSelectCols + " FROM files WHERE deleted_at IS NULL"
+	var args []any
+	if status == "pending" || status == "done" {
+		querySQL += " AND COALESCE(status, 'pending') = ?"
+		args = append(args, status)
+	}
+	querySQL += " ORDER BY created_at DESC"
+
+	rows, err := d.Query(querySQL, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+
+	pathMap := d.buildFolderPathMap()
+	qLower := strings.ToLower(strings.TrimSpace(q))
+
+	var matched []File
+	for rows.Next() {
+		f, err := scanFile(rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		if f.FolderID != nil {
+			if dir := pathMap[*f.FolderID]; dir != "" {
+				f.Path = dir + "/" + f.Name
+			} else {
+				f.Path = f.Name
+			}
+		} else {
+			f.Path = f.Name
+		}
+
+		if qLower != "" {
+			if !strings.Contains(strings.ToLower(f.Name), qLower) && !strings.Contains(strings.ToLower(f.Path), qLower) {
+				continue
+			}
+		}
+		matched = append(matched, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+
+	if offset >= len(matched) {
+		return []File{}, stats, nil
+	}
+	end := offset + limit
+	if end > len(matched) {
+		end = len(matched)
+	}
+	return matched[offset:end], stats, nil
 }
 
 // SoftDeleteFile moves a file into Virtual Trash.
@@ -377,26 +612,10 @@ func (d *DB) DeleteFile(id string) error {
 	return d.SoftDeleteFile(id)
 }
 
-// SearchFiles finds files matching a name query, excluding trashed files.
+// SearchFiles finds files matching a name or virtual path query, excluding trashed files.
 func (d *DB) SearchFiles(query string) ([]File, error) {
-	rows, err := d.Query(`
-		SELECT id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, created_at, updated_at, deleted_at
-		FROM files WHERE name LIKE ? AND deleted_at IS NULL ORDER BY name ASC LIMIT 50
-	`, "%"+query+"%")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var files []File
-	for rows.Next() {
-		var f File
-		if err := rows.Scan(&f.ID, &f.FolderID, &f.Name, &f.Size, &f.MimeType, &f.TelegramMessageID, &f.TelegramFileID, &f.TelegramAccessHash, &f.SHA256, &f.IsEncrypted, &f.CreatedAt, &f.UpdatedAt, &f.DeletedAt); err != nil {
-			return nil, err
-		}
-		files = append(files, f)
-	}
-	return files, rows.Err()
+	files, _, err := d.ListFilesV1(query, "all", 100, 0)
+	return files, err
 }
 
 // ListTrash returns all folders and files currently marked as deleted.
@@ -416,10 +635,7 @@ func (d *DB) ListTrash() ([]Folder, []File, error) {
 		folders = append(folders, f)
 	}
 
-	fileRows, err := d.Query(`
-		SELECT id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, created_at, updated_at, deleted_at
-		FROM files WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC
-	`)
+	fileRows, err := d.Query("SELECT " + fileSelectCols + " FROM files WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -427,8 +643,8 @@ func (d *DB) ListTrash() ([]Folder, []File, error) {
 
 	var files []File
 	for fileRows.Next() {
-		var f File
-		if err := fileRows.Scan(&f.ID, &f.FolderID, &f.Name, &f.Size, &f.MimeType, &f.TelegramMessageID, &f.TelegramFileID, &f.TelegramAccessHash, &f.SHA256, &f.IsEncrypted, &f.CreatedAt, &f.UpdatedAt, &f.DeletedAt); err != nil {
+		f, err := scanFile(fileRows)
+		if err != nil {
 			return nil, nil, err
 		}
 		files = append(files, f)
@@ -439,10 +655,7 @@ func (d *DB) ListTrash() ([]Folder, []File, error) {
 
 // GetExpiredTrashFiles returns files in Virtual Trash older than cutoff duration.
 func (d *DB) GetExpiredTrashFiles(cutoff time.Time) ([]File, error) {
-	rows, err := d.Query(`
-		SELECT id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, created_at, updated_at, deleted_at
-		FROM files WHERE deleted_at IS NOT NULL AND deleted_at < ?
-	`, cutoff)
+	rows, err := d.Query("SELECT "+fileSelectCols+" FROM files WHERE deleted_at IS NOT NULL AND deleted_at < ?", cutoff)
 	if err != nil {
 		return nil, err
 	}
@@ -450,8 +663,8 @@ func (d *DB) GetExpiredTrashFiles(cutoff time.Time) ([]File, error) {
 
 	var files []File
 	for rows.Next() {
-		var f File
-		if err := rows.Scan(&f.ID, &f.FolderID, &f.Name, &f.Size, &f.MimeType, &f.TelegramMessageID, &f.TelegramFileID, &f.TelegramAccessHash, &f.SHA256, &f.IsEncrypted, &f.CreatedAt, &f.UpdatedAt, &f.DeletedAt); err != nil {
+		f, err := scanFile(rows)
+		if err != nil {
 			return nil, err
 		}
 		files = append(files, f)
@@ -478,10 +691,7 @@ func (d *DB) PurgeExpiredTrash(cutoff time.Time) (int64, error) {
 
 // EmptyTrash removes all items currently in Virtual Trash and returns the deleted files.
 func (d *DB) EmptyTrash() ([]File, error) {
-	rows, err := d.Query(`
-		SELECT id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, created_at, updated_at, deleted_at
-		FROM files WHERE deleted_at IS NOT NULL
-	`)
+	rows, err := d.Query("SELECT " + fileSelectCols + " FROM files WHERE deleted_at IS NOT NULL")
 	if err != nil {
 		return nil, err
 	}
@@ -489,8 +699,8 @@ func (d *DB) EmptyTrash() ([]File, error) {
 
 	var files []File
 	for rows.Next() {
-		var f File
-		if err := rows.Scan(&f.ID, &f.FolderID, &f.Name, &f.Size, &f.MimeType, &f.TelegramMessageID, &f.TelegramFileID, &f.TelegramAccessHash, &f.SHA256, &f.IsEncrypted, &f.CreatedAt, &f.UpdatedAt, &f.DeletedAt); err != nil {
+		f, err := scanFile(rows)
+		if err != nil {
 			return nil, err
 		}
 		files = append(files, f)

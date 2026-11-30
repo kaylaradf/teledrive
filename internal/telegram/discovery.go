@@ -25,7 +25,7 @@ type DiscoveredChannel struct {
 // DiscoverStorageChannels queries Telegram dialogs for existing "TeleDrive Vault" broadcast channels.
 func (m *ClientManager) DiscoverStorageChannels(ctx context.Context) ([]DiscoveredChannel, error) {
 	// ponytail: Single-query 100 dialog limit covers recent channels without pagination overhead.
-	res, err := m.api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
+	res, err := m.API().MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
 		OffsetPeer: &tg.InputPeerEmpty{},
 		Limit:      100,
 	})
@@ -68,7 +68,7 @@ func (m *ClientManager) DiscoverStorageChannels(ctx context.Context) ([]Discover
 
 // ResolveChannelByID searches dialogs to find the access hash for a specific channel ID.
 func (m *ClientManager) ResolveChannelByID(ctx context.Context, channelID int64) (int64, error) {
-	res, err := m.api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
+	res, err := m.API().MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
 		OffsetPeer: &tg.InputPeerEmpty{},
 		Limit:      100,
 	})
@@ -96,7 +96,7 @@ func (m *ClientManager) ResolveChannelByID(ctx context.Context, channelID int64)
 // CreateStorageChannel creates a new private Telegram Storage Channel "TeleDrive Vault".
 func (m *ClientManager) CreateStorageChannel(ctx context.Context) (int64, int64, error) {
 	fmt.Println("Creating private Telegram Storage Channel 'TeleDrive Vault'...")
-	updates, err := m.api.ChannelsCreateChannel(ctx, &tg.ChannelsCreateChannelRequest{
+	updates, err := m.API().ChannelsCreateChannel(ctx, &tg.ChannelsCreateChannelRequest{
 		Broadcast: true,
 		Title:     "TeleDrive Vault",
 		About:     "Private cloud storage object vault managed by TeleDrive. DO NOT delete or rename.",

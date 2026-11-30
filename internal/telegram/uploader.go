@@ -25,8 +25,11 @@ func GenerateRandomID() int64 {
 
 // UploadPart uploads a single 512 KB part to Telegram with FloodWait backoff.
 func (m *ClientManager) UploadPart(ctx context.Context, fileID int64, partIndex int, totalParts int, data []byte, limiter *SafeLimiter) error {
+	if limiter == nil {
+		limiter = NewSafeLimiter()
+	}
 	return limiter.ExecuteWithFloodWait(ctx, func() error {
-		_, err := m.api.UploadSaveBigFilePart(ctx, &tg.UploadSaveBigFilePartRequest{
+		_, err := m.API().UploadSaveBigFilePart(ctx, &tg.UploadSaveBigFilePartRequest{
 			FileID:         fileID,
 			FilePart:       partIndex,
 			FileTotalParts: totalParts,
@@ -37,10 +40,17 @@ func (m *ClientManager) UploadPart(ctx context.Context, fileID int64, partIndex 
 }
 
 // CompleteUpload commits uploaded parts as a document message in the Storage Channel.
-func (m *ClientManager) CompleteUpload(ctx context.Context, fileID int64, totalParts int, fileName, mimeType string) (int, int64, int64, error) {
+func (m *ClientManager) CompleteUpload(ctx context.Context, fileID int64, totalParts int, fileName, mimeType string, limiters ...*SafeLimiter) (int, int64, int64, error) {
 	channelID, accessHash, err := m.StorageChannel()
 	if err != nil {
 		return 0, 0, 0, err
+	}
+
+	var limiter *SafeLimiter
+	if len(limiters) > 0 && limiters[0] != nil {
+		limiter = limiters[0]
+	} else {
+		limiter = NewSafeLimiter()
 	}
 
 	peer := &tg.InputPeerChannel{
@@ -65,11 +75,16 @@ func (m *ClientManager) CompleteUpload(ctx context.Context, fileID int64, totalP
 	}
 
 	randomID := GenerateRandomID()
-	updates, err := m.api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
-		Peer:     peer,
-		Media:    media,
-		Message:  "",
-		RandomID: randomID,
+	var updates tg.UpdatesClass
+	err = limiter.ExecuteWithFloodWait(ctx, func() error {
+		var sErr error
+		updates, sErr = m.API().MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
+			Peer:     peer,
+			Media:    media,
+			Message:  "",
+			RandomID: randomID,
+		})
+		return sErr
 	})
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("send media to storage channel: %w", err)
@@ -128,7 +143,7 @@ func (m *ClientManager) UploadFromReader(ctx context.Context, r io.Reader, size 
 		}
 	}
 
-	msgID, docID, docHash, err := m.CompleteUpload(ctx, fileID, totalParts, fileName, mimeType)
+	msgID, docID, docHash, err := m.CompleteUpload(ctx, fileID, totalParts, fileName, mimeType, limiter)
 	if err != nil {
 		return 0, 0, 0, "", err
 	}

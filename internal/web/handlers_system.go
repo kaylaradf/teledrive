@@ -94,18 +94,43 @@ func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTelegramStatus(w http.ResponseWriter, r *http.Request) {
-	info, err := s.tg.GetAccountInfo(r.Context())
 	w.Header().Set("Content-Type", "application/json")
+	if s.tg == nil {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"authorized": false,
+			"state":      "disconnected",
+		})
+		return
+	}
+	info, err := s.tg.GetAccountInfo(r.Context())
 	if err != nil || info == nil {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"authorized": false,
+			"state":      "disconnected",
 		})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(info)
 }
 
+func (s *Server) handleTelegramReconnect(w http.ResponseWriter, r *http.Request) {
+	if s.tg == nil {
+		http.Error(w, "Telegram client is not configured", http.StatusBadRequest)
+		return
+	}
+	s.tg.TriggerReconnect()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"success": true,
+		"message": "MTProto reconnection triggered",
+	})
+}
+
 func (s *Server) handleTelegramDisconnect(w http.ResponseWriter, r *http.Request) {
+	if s.tg == nil {
+		http.Error(w, "Telegram client is not configured", http.StatusBadRequest)
+		return
+	}
 	if err := s.tg.Disconnect(r.Context()); err != nil {
 		http.Error(w, "Failed to disconnect Telegram: "+err.Error(), http.StatusInternalServerError)
 		return

@@ -1,58 +1,49 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TeleDrive &mdash; Sign In</title>
-    <link rel="stylesheet" href="/static/style.css?v=2">
+    <title>Sign in &mdash; TeleDrive</title>
+    <link rel="stylesheet" href="/static/style.css?v=3">
+    <script>
+        (function() {
+            const saved = localStorage.getItem("teledrive_theme");
+            const theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+            document.documentElement.setAttribute("data-theme", theme);
+        })();
+    </script>
     <style>
         body {
-            display: flex;
             align-items: center;
             justify-content: center;
-            min-height: 100vh;
-            background: radial-gradient(circle at top center, rgba(79, 70, 229, 0.12) 0%, var(--bg-base) 70%);
-            padding: 20px;
+            padding: 24px 16px;
         }
         .login-card {
             background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
+            border: 1px solid var(--border-hairline);
             border-radius: var(--radius-lg);
-            padding: 36px 32px;
+            padding: 36px 32px 28px;
             width: 100%;
-            max-width: 400px;
-            box-shadow: var(--shadow-xl);
+            max-width: 420px;
             display: flex;
             flex-direction: column;
             gap: 20px;
         }
-        .login-header {
-            text-align: center;
+        .login-head {
             display: flex;
             flex-direction: column;
             align-items: center;
+            text-align: center;
             gap: 8px;
         }
-        .login-brand-badge {
-            background: linear-gradient(135deg, var(--primary), #818cf8);
-            color: #fff;
-            width: 48px;
-            height: 48px;
-            border-radius: 12px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.4);
-            margin-bottom: 4px;
+        .login-head h1 {
+            font-size: 22px;
+            font-weight: 500;
+            letter-spacing: -0.02em;
         }
-        .login-title {
-            font-size: 1.5rem;
-            font-weight: 700;
-            letter-spacing: -0.025em;
-        }
-        .login-subtitle {
+        .login-head p {
+            font-size: 13.5px;
             color: var(--text-secondary);
-            font-size: 0.875rem;
         }
         .password-wrap {
             position: relative;
@@ -61,68 +52,90 @@
         }
         .password-toggle {
             position: absolute;
-            right: 10px;
-            background: transparent;
-            border: none;
-            color: var(--text-muted);
-            cursor: pointer;
-            padding: 4px;
+            right: 6px;
         }
-        .password-toggle:hover {
+        .notice-box {
+            background: var(--bg-surface-2);
+            border-radius: var(--radius-sm);
+            padding: 12px 14px;
+            font-size: 12.5px;
+            color: var(--text-secondary);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .notice-check {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            cursor: pointer;
             color: var(--text-primary);
+            font-weight: 500;
+        }
+        .login-foot {
+            border-top: 1px solid var(--border-hairline);
+            padding-top: 14px;
+            text-align: center;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+        .login-foot a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+        .login-foot a:hover {
+            text-decoration: underline;
         }
     </style>
 </head>
 <body>
     <div class="login-card">
-        <div class="login-header">
-            <div class="login-brand-badge">
-                <svg class="icon icon-lg" viewBox="0 0 24 24" style="stroke-width: 2.5;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <div class="login-head">
+            <div class="brand-mark" style="width: 40px; height: 40px;">
+                <svg class="icon icon-lg" style="width: 34px; height: 34px;" viewBox="0 0 24 24">
+                    <path d="M9 3h6l6 10.5L18 19H6l-3-5.5L9 3Z"/>
+                    <path d="M9 3l6 10.5H3"/>
+                    <path d="M15 3l-6 10.5L12 19"/>
+                </svg>
             </div>
-            <h1 class="login-title">TeleDrive</h1>
-            <p class="login-subtitle">Self-hosted Telegram cloud storage bridge</p>
+            <h1>Sign in to TeleDrive</h1>
+            <p>Self-hosted personal drive backed by Telegram MTProto</p>
         </div>
 
         {{if .Error}}
-        <div style="background: var(--danger-light); border: 1px solid var(--danger); color: var(--danger); border-radius: var(--radius-sm); padding: 12px; font-size: 0.85rem; display: flex; align-items: center; gap: 8px;">
-            <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <div class="info-banner danger" style="margin: 0;">
             <span>{{.Error}}</span>
         </div>
         {{end}}
 
         <form method="POST" action="/login" id="login-form" style="display: flex; flex-direction: column; gap: 16px;">
             <div class="form-group">
-                <label class="form-label" for="password">Admin Password</label>
+                <label class="form-label" for="password">Admin password</label>
                 <div class="password-wrap">
-                    <input type="password" name="password" id="password" class="form-input" placeholder="Enter admin password" required autofocus autocomplete="current-password" style="padding-right: 40px;">
-                    <button type="button" class="password-toggle" id="pwd-toggle" aria-label="Toggle Password Visibility" onclick="togglePasswordVisibility()">
+                    <input type="password" name="password" id="password" class="form-input" placeholder="Enter your password" required autofocus autocomplete="current-password" style="padding-right: 40px;">
+                    <button type="button" class="btn-icon btn-icon-sm password-toggle" aria-label="Toggle password visibility" onclick="togglePasswordVisibility()">
                         <svg class="icon icon-sm" id="eye-icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                     </button>
                 </div>
             </div>
 
-            <div class="disclaimer-box" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: var(--radius-sm); padding: 12px 14px; font-size: 0.8rem; color: var(--text-secondary); line-height: 1.45;">
-                <div style="display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--warning); margin-bottom: 6px;">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24" style="width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                    <span>Disclaimer &amp; Batasan Risiko</span>
+            <div class="notice-box">
+                <div>
+                    Use a dedicated secondary Telegram account. Storage usage and any Telegram ToS risk remain the operator's sole responsibility.
                 </div>
-                <div style="margin-bottom: 8px; font-size: 0.775rem;">
-                    Disarankan menggunakan <strong>akun Telegram sekunder/cadangan</strong>. Segala risiko akun (limitasi ToS, <em>banned</em>, kehilangan data) sepenuhnya adalah <strong>tanggung jawab pribadi pengguna</strong>.
-                </div>
-                <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer; user-select: none; color: var(--text-primary); font-size: 0.775rem; font-weight: 500; padding-top: 8px; border-top: 1px dashed rgba(245, 158, 11, 0.25);">
-                    <input type="checkbox" id="disclaimer-check" name="disclaimer_agreed" value="1" required style="margin-top: 2px; accent-color: var(--primary); cursor: pointer;">
-                    <span>Saya memahami risiko dan setuju bahwa segala risiko penggunaan adalah tanggung jawab saya sendiri.</span>
+                <label class="notice-check">
+                    <input type="checkbox" id="disclaimer-check" name="disclaimer_agreed" value="1" required style="margin-top: 2px; accent-color: var(--accent);">
+                    <span>I understand and accept the usage terms</span>
                 </label>
             </div>
 
-            <button type="submit" class="btn btn-primary" id="btn-submit" style="width: 100%; padding: 11px 16px; font-size: 0.95rem; opacity: 0.5; cursor: not-allowed;" disabled>
-                <span id="btn-text">Sign In</span>
+            <button type="submit" class="btn btn-primary" id="btn-submit" style="width: 100%; height: 40px;" disabled>
+                <span id="btn-text">Sign in</span>
             </button>
         </form>
 
-        <div style="border-top: 1px solid var(--border-subtle); padding-top: 14px; text-align: center; color: var(--text-muted); font-size: 0.775rem; display: flex; flex-direction: column; gap: 4px;">
-            <span>Protected by MTProto Session Encryption &amp; Safe Mode</span>
-            <span>Released under <a href="https://github.com/herliansyah/teledrive/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: none;">MIT License</a> by <a href="https://github.com/herliansyah" target="_blank" rel="noopener noreferrer" style="color: var(--text-secondary); text-decoration: none; font-weight: 500;">Herliansyah</a> &bull; <a href="https://github.com/herliansyah/teledrive" target="_blank" rel="noopener noreferrer" style="color: var(--text-muted); text-decoration: underline;">GitHub</a></span>
+        <div class="login-foot">
+            TeleDrive &bull; Open Source (<a href="https://github.com/herliansyah/teledrive" target="_blank" rel="noopener noreferrer">GitHub</a>)
         </div>
     </div>
 
@@ -144,15 +157,7 @@
 
         function updateSubmitState() {
             if (!disclaimerCheck || !btnSubmit) return;
-            if (disclaimerCheck.checked) {
-                btnSubmit.disabled = false;
-                btnSubmit.style.opacity = "1";
-                btnSubmit.style.cursor = "pointer";
-            } else {
-                btnSubmit.disabled = true;
-                btnSubmit.style.opacity = "0.5";
-                btnSubmit.style.cursor = "not-allowed";
-            }
+            btnSubmit.disabled = !disclaimerCheck.checked;
         }
 
         if (disclaimerCheck) {
@@ -160,8 +165,7 @@
                 disclaimerCheck.checked = true;
             }
             updateSubmitState();
-
-            disclaimerCheck.addEventListener("change", function() {
+            disclaimerCheck.addEventListener("change", () => {
                 updateSubmitState();
                 if (disclaimerCheck.checked) {
                     localStorage.setItem("teledrive_disclaimer_accepted", "true");
@@ -171,14 +175,14 @@
             });
         }
 
-        document.getElementById("login-form").addEventListener("submit", function(e) {
+        document.getElementById("login-form").addEventListener("submit", (e) => {
             if (disclaimerCheck && !disclaimerCheck.checked) {
                 e.preventDefault();
                 disclaimerCheck.focus();
                 return;
             }
             btnSubmit.disabled = true;
-            document.getElementById("btn-text").innerText = "Authenticating...";
+            document.getElementById("btn-text").innerText = "Signing in...";
         });
     </script>
 </body>

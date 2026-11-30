@@ -86,6 +86,9 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 	encKey, encIV := crypto.DeriveFileStreamKeyAndIV(s.cfg.SecretKey, session.ID)
 
 	ctx := r.Context()
+	unlock := s.limiter.AcquireUpload()
+	defer unlock()
+
 	for offset := 0; offset < len(chunkData); offset += telegram.PartSize {
 		end := offset + telegram.PartSize
 		if end > len(chunkData) {
@@ -112,7 +115,10 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		}
 
 		_, _ = s.db.IncrementUploadPart(session.ID)
-		_ = s.limiter.Pace(ctx)
+		if err := s.limiter.Pace(ctx); err != nil {
+			http.Error(w, fmt.Sprintf("upload canceled: %v", err), http.StatusRequestTimeout)
+			return
+		}
 	}
 
 	w.WriteHeader(http.StatusOK)
@@ -134,7 +140,7 @@ func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	msgID, docID, accessHash, err := s.tg.CompleteUpload(ctx, session.TelegramFileID, session.TotalParts, session.Name, session.MimeType)
+	msgID, docID, accessHash, err := s.tg.CompleteUpload(ctx, session.TelegramFileID, session.TotalParts, session.Name, session.MimeType, s.limiter)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("finalize upload on Telegram: %v", err), http.StatusInternalServerError)
 		return

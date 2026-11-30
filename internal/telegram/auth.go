@@ -57,7 +57,7 @@ func (ConsoleAuthenticator) SignUp(ctx context.Context) (auth.UserInfo, error) {
 func (m *ClientManager) AuthenticateInteractive(ctx context.Context, reader *bufio.Reader, destDBPath string, forceReauth bool) error {
 	flow := auth.NewFlow(ConsoleAuthenticator{}, auth.SendCodeOptions{})
 
-	status, err := m.client.Auth().Status(ctx)
+	status, err := m.Client().Auth().Status(ctx)
 	if err == nil && status.Authorized {
 		if forceReauth {
 			fmt.Println("Forcing account re-authentication. Revoking previous session...")
@@ -83,7 +83,7 @@ func (m *ClientManager) AuthenticateInteractive(ctx context.Context, reader *buf
 		}
 	}
 
-	if err := m.client.Auth().IfNecessary(ctx, flow); err != nil {
+	if err := m.Client().Auth().IfNecessary(ctx, flow); err != nil {
 		return fmt.Errorf("interactive auth failed: %w", err)
 	}
 

@@ -22,7 +22,7 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var snapshots []telegram.SnapshotInfo
-	err := s.tg.Run(r.Context(), func(runCtx context.Context) error {
+	err := s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
 		if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
 			return err
 		}
@@ -62,7 +62,7 @@ func (s *Server) handleCreateSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var msgID int
-	err = s.tg.Run(r.Context(), func(runCtx context.Context) error {
+	err = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
 		if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
 			return err
 		}
@@ -108,7 +108,7 @@ func (s *Server) handleRestoreSnapshot(w http.ResponseWriter, r *http.Request) {
 		_ = s.db.Close()
 	}
 
-	err = s.tg.Run(r.Context(), func(runCtx context.Context) error {
+	err = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
 		if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
 			return err
 		}
@@ -122,6 +122,9 @@ func (s *Server) handleRestoreSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.db = newDB
+	if s.tg != nil {
+		s.tg.SetDB(newDB)
+	}
 
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to restore snapshot: %v", err), http.StatusInternalServerError)
@@ -151,7 +154,7 @@ func (s *Server) handleDownloadSnapshot(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"teledrive-snapshot-%d.db.gz\"", msgID))
 
-	err = s.tg.Run(r.Context(), func(runCtx context.Context) error {
+	err = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
 		if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
 			return err
 		}
@@ -177,7 +180,7 @@ func (s *Server) handleDeleteSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = s.tg.Run(r.Context(), func(runCtx context.Context) error {
+	err = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
 		if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
 			return err
 		}
@@ -234,6 +237,9 @@ func (s *Server) handleUploadRestoreSnapshot(w http.ResponseWriter, r *http.Requ
 	if err := db.RestoreFromGzip(tempGz, s.cfg.DBPath); err != nil {
 		// Attempt recover
 		s.db, _ = db.Open(s.cfg.DBPath)
+		if s.tg != nil && s.db != nil {
+			s.tg.SetDB(s.db)
+		}
 		http.Error(w, fmt.Sprintf("Decompress and restore failed: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -244,6 +250,9 @@ func (s *Server) handleUploadRestoreSnapshot(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	s.db = newDB
+	if s.tg != nil {
+		s.tg.SetDB(newDB)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{

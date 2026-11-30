@@ -302,15 +302,20 @@ func (d *vfsDirFile) Readdir(count int) ([]os.FileInfo, error) {
 	return res, nil
 }
 
-// vfsFileReader implements webdav.File for streaming existing files.
+// vfsFileReader implements webdav.File for streaming existing files with a 512 KB aligned chunk buffer.
 type vfsFileReader struct {
-	fs     *TeleDriveFS
-	file   *db.File
-	ctx    context.Context
-	offset int64
+	fs         *TeleDriveFS
+	file       *db.File
+	ctx        context.Context
+	offset     int64
+	chunkBuf   []byte
+	chunkStart int64
 }
 
-func (r *vfsFileReader) Close() error { return nil }
+func (r *vfsFileReader) Close() error {
+	r.chunkBuf = nil
+	return nil
+}
 func (r *vfsFileReader) Write(p []byte) (int, error) { return 0, os.ErrPermission }
 func (r *vfsFileReader) Readdir(count int) ([]os.FileInfo, error) {
 	return nil, errors.New("not a directory")
@@ -350,13 +355,30 @@ func (r *vfsFileReader) Read(p []byte) (int, error) {
 	if r.offset >= r.file.Size {
 		return 0, io.EOF
 	}
-
-	toRead := int64(len(p))
-	if r.offset+toRead > r.file.Size {
-		toRead = r.file.Size - r.offset
+	if len(p) == 0 {
+		return 0, nil
 	}
 
-	end := r.offset + toRead - 1
+	const blockSize int64 = 512 * 1024
+
+	// Serve directly from cached 512 KB chunk if current offset falls inside it
+	if len(r.chunkBuf) > 0 && r.offset >= r.chunkStart && r.offset < r.chunkStart+int64(len(r.chunkBuf)) {
+		rel := r.offset - r.chunkStart
+		n := copy(p, r.chunkBuf[rel:])
+		r.offset += int64(n)
+		if r.offset >= r.file.Size {
+			return n, io.EOF
+		}
+		return n, nil
+	}
+
+	// Fetch a single 512 KB aligned block from Telegram and cache it
+	alignedStart := (r.offset / blockSize) * blockSize
+	alignedEnd := alignedStart + blockSize - 1
+	if alignedEnd >= r.file.Size {
+		alignedEnd = r.file.Size - 1
+	}
+
 	docID, _ := strconv.ParseInt(r.file.TelegramFileID, 10, 64)
 	docHash, _ := strconv.ParseInt(r.file.TelegramAccessHash, 10, 64)
 
@@ -365,18 +387,26 @@ func (r *vfsFileReader) Read(p []byte) (int, error) {
 
 	if r.file.IsEncrypted == 1 {
 		key, iv := crypto.DeriveFileStreamKeyAndIV(r.fs.server.cfg.SecretKey, r.file.ID)
-		dErr = r.fs.server.tg.DownloadRange(r.ctx, docID, docHash, r.offset, end, &buf, r.fs.server.limiter, func(data []byte, off int64) ([]byte, error) {
+		dErr = r.fs.server.tg.DownloadRange(r.ctx, docID, docHash, alignedStart, alignedEnd, &buf, r.fs.server.limiter, func(data []byte, off int64) ([]byte, error) {
 			return crypto.TransformBytes(data, key, iv, off)
 		})
 	} else {
-		dErr = r.fs.server.tg.DownloadRange(r.ctx, docID, docHash, r.offset, end, &buf, r.fs.server.limiter)
+		dErr = r.fs.server.tg.DownloadRange(r.ctx, docID, docHash, alignedStart, alignedEnd, &buf, r.fs.server.limiter)
 	}
 
 	if dErr != nil {
 		return 0, dErr
 	}
 
-	n := copy(p, buf.Bytes())
+	r.chunkBuf = buf.Bytes()
+	r.chunkStart = alignedStart
+
+	rel := r.offset - r.chunkStart
+	if rel < 0 || rel >= int64(len(r.chunkBuf)) {
+		return 0, io.EOF
+	}
+
+	n := copy(p, r.chunkBuf[rel:])
 	r.offset += int64(n)
 
 	if r.offset >= r.file.Size {
@@ -447,7 +477,7 @@ func (w *vfsFileWriter) Close() error {
 	}
 
 	ctx := context.Background()
-	return w.fs.server.tg.Run(ctx, func(runCtx context.Context) error {
+	return w.fs.server.tg.WithClient(ctx, func(runCtx context.Context) error {
 		if err := w.fs.server.tg.EnsureStorageChannel(runCtx); err != nil {
 			return err
 		}

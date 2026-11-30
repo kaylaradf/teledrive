@@ -80,9 +80,24 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /api/files", s.authMiddleware(s.handleListFiles))
 	s.mux.HandleFunc("PUT /api/files/{id}", s.authMiddleware(s.handleUpdateFile))
+	s.mux.HandleFunc("PATCH /api/files/{id}/status", s.authMiddleware(s.handleV1UpdateStatus))
 	s.mux.HandleFunc("DELETE /api/files/{id}", s.authMiddleware(s.handleDeleteFile))
 	s.mux.HandleFunc("GET /api/files/{id}/stream", s.authMiddleware(s.handleFileStream))
 	s.mux.HandleFunc("GET /api/files/{id}/download", s.authMiddleware(s.handleFileDownload))
+	s.mux.HandleFunc("GET /api/stats", s.authMiddleware(s.handleGetStats))
+
+	// Fast No-Auth VPS REST & Raw Streaming API
+	s.mux.HandleFunc("GET /api/v1/files", s.handleV1ListFiles)
+	s.mux.HandleFunc("POST /api/v1/files", s.handleV1UploadFile)
+	s.mux.HandleFunc("GET /api/v1/files/{id}/download", s.handleV1DownloadFile)
+	s.mux.HandleFunc("PATCH /api/v1/files/{id}/status", s.handleV1UpdateStatus)
+	s.mux.HandleFunc("DELETE /api/v1/files/{id}", s.handleV1DeleteFile)
+	s.mux.HandleFunc("GET /raw/{path...}", s.handleRawDownload)
+	s.mux.HandleFunc("PUT /raw/{path...}", s.handleRawUpload)
+	s.mux.HandleFunc("DELETE /raw/{path...}", s.handleRawDelete)
+
+	// Offline Local QR Code Generator
+	s.mux.HandleFunc("GET /api/qr", s.handleQRCode)
 
 	// Resumable Chunked Upload API
 	s.mux.HandleFunc("POST /api/upload/init", s.authMiddleware(s.handleUploadInit))
@@ -126,8 +141,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/system/update", s.authMiddleware(s.handleCheckUpdate))
 	s.mux.HandleFunc("POST /api/system/update", s.authMiddleware(s.handleApplyUpdate))
 	s.mux.HandleFunc("GET /api/system/telegram", s.authMiddleware(s.handleTelegramStatus))
+	s.mux.HandleFunc("POST /api/system/telegram/reconnect", s.authMiddleware(s.handleTelegramReconnect))
 	s.mux.HandleFunc("POST /api/system/telegram/disconnect", s.authMiddleware(s.handleTelegramDisconnect))
-
 
 	// Root OPTIONS for Windows WebClient discovery
 	s.mux.HandleFunc("OPTIONS /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -228,7 +243,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
-	_ = s.templates.ExecuteTemplate(w, "index.html", nil)
+	_ = s.templates.ExecuteTemplate(w, "index.html", map[string]any{
+		"Version": app.Version,
+	})
 }
 
 // StartPeriodicBackup starts a background scheduler that creates and uploads
@@ -279,7 +296,7 @@ func (s *Server) PerformAutomatedSnapshot(ctx context.Context) error {
 	}
 	defer os.Remove(gzPath)
 
-	return s.tg.Run(ctx, func(runCtx context.Context) error {
+	return s.tg.WithClient(ctx, func(runCtx context.Context) error {
 		if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
 			return err
 		}

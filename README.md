@@ -346,6 +346,7 @@ Buka browser di **`http://localhost:8080`** (Password admin: `admin123`).
 ### 📚 Dokumentasi Teknis Lanjutan
 
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — Panduan lengkap pengguna, arsitektur, dan cara kerja TeleDrive.
+- [docs/DEPLOY.md](docs/DEPLOY.md) — Panduan deployment VPS (systemd, Cloudflare Tunnel `cloudflared`, Caddy, Nginx, Docker Compose, dan cheat sheet Fast No-Auth VPS API).
 - [CONTEXT.md](CONTEXT.md) — Glosarium kanonik konsep domain TeleDrive.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Diagram alur data upload, streaming HTTP 206, dan skema SQLite.
 - [SECURITY.md](SECURITY.md) — Panduan keamanan, enkripsi session, dan mitigasi banned Telegram.
