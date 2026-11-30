@@ -16,11 +16,11 @@ TeleDrive 100% Pure Go (`CGO_ENABLED=0`), sehingga menghasilkan satu binary stat
 sudo mkdir -p /opt/teledrive /var/lib/teledrive
 
 # Untuk VPS Linux x86_64 (amd64)
-curl -fL "https://github.com/kaylaradf/teledrive/releases/latest/download/teledrive-v1.7.0-linux-amd64.tar.gz" \
+curl -fL "https://github.com/kaylaradf/teledrive/releases/latest/download/teledrive-v1.7.1-linux-amd64.tar.gz" \
   | sudo tar -xz -C /opt/teledrive
 
 # Atau untuk VPS Linux ARM64 (aarch64: Oracle Cloud / Hetzner CAX / Raspberry Pi)
-# curl -fL "https://github.com/kaylaradf/teledrive/releases/latest/download/teledrive-v1.7.0-linux-arm64.tar.gz" \
+# curl -fL "https://github.com/kaylaradf/teledrive/releases/latest/download/teledrive-v1.7.1-linux-arm64.tar.gz" \
 #   | sudo tar -xz -C /opt/teledrive
 
 sudo chmod +x /opt/teledrive/teledrive

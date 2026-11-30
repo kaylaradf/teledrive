@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.7.1] - 2026-11-30
+
+### Fixed
+- **Legacy SQLite Schema Migration (`no such column: status`)**:
+  - Removed premature `CREATE INDEX idx_files_status_created` from the base `schema` DDL so existing `teledrive.db` files created before `v1.7.0` run `ALTER TABLE files ADD COLUMN status` before creating the status index.
+
 ## [1.7.0] - 2026-11-30
 
 ### Added

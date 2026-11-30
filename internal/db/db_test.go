@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 )
@@ -264,5 +265,64 @@ func TestDeleteSettingAndPurgeAllData(t *testing.T) {
 		t.Fatalf("Expected storage_channel_id to be purged")
 	}
 }
+
+func TestDB_LegacySchemaMigration(t *testing.T) {
+	tempDir := t.TempDir()
+	dbPath := filepath.Join(tempDir, "legacy.db")
+
+	// Simulate an existing pre-v1.7.0 database without the status column
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open failed: %v", err)
+	}
+	_, err = raw.Exec(`
+		CREATE TABLE folders (
+			id TEXT PRIMARY KEY,
+			parent_id TEXT NULL,
+			name TEXT NOT NULL,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE TABLE files (
+			id TEXT PRIMARY KEY,
+			folder_id TEXT NULL,
+			name TEXT NOT NULL,
+			size INTEGER NOT NULL,
+			mime_type TEXT NOT NULL,
+			telegram_message_id INTEGER NOT NULL,
+			telegram_file_id TEXT NOT NULL,
+			telegram_access_hash TEXT NOT NULL,
+			sha256 TEXT,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+		INSERT INTO files (id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256)
+		VALUES ('legacy-1', 'old.pdf', 1234, 'application/pdf', 42, 'tg1', 'hash1', '');
+	`)
+	if err != nil {
+		_ = raw.Close()
+		t.Fatalf("seed legacy schema failed: %v", err)
+	}
+	_ = raw.Close()
+
+	// Opening via db.Open must migrate cleanly without 'no such column: status'
+	database, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open on legacy db failed: %v", err)
+	}
+	defer database.Close()
+
+	f, err := database.GetFile("legacy-1")
+	if err != nil {
+		t.Fatalf("GetFile legacy-1 failed: %v", err)
+	}
+	if f.Status != "pending" {
+		t.Fatalf("expected migrated status 'pending', got %q", f.Status)
+	}
+	if err := database.UpdateFileStatus("legacy-1", "done"); err != nil {
+		t.Fatalf("UpdateFileStatus on migrated row failed: %v", err)
+	}
+}
+
 
 
