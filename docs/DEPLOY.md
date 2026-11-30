@@ -7,21 +7,34 @@ Panduan lengkap menjalankan **TeleDrive** di VPS Linux (Ubuntu/Debian) sebagai l
 
 ---
 
-## 1. Build Single Binary & Siapkan Direktori VPS
+## 1. Install Single Binary & Siapkan Direktori VPS
 
-TeleDrive 100% Pure Go (`CGO_ENABLED=0`), sehingga menghasilkan satu binary statis tanpa dependensi library C.
+TeleDrive 100% Pure Go (`CGO_ENABLED=0`), sehingga menghasilkan satu binary statis tanpa dependensi library C maupun runtime tambahan.
 
-### Opsi A — Build langsung di VPS (atau cross-compile dari laptop)
+### Opsi A — Download Binary Siap Pakai dari GitHub Releases (Tanpa Install Go, Recommended)
+```bash
+sudo mkdir -p /opt/teledrive /var/lib/teledrive
+
+# Untuk VPS Linux x86_64 (amd64)
+curl -fL "https://github.com/kaylaradf/teledrive/releases/latest/download/teledrive-v1.7.0-linux-amd64.tar.gz" \
+  | sudo tar -xz -C /opt/teledrive
+
+# Atau untuk VPS Linux ARM64 (aarch64: Oracle Cloud / Hetzner CAX / Raspberry Pi)
+# curl -fL "https://github.com/kaylaradf/teledrive/releases/latest/download/teledrive-v1.7.0-linux-arm64.tar.gz" \
+#   | sudo tar -xz -C /opt/teledrive
+
+sudo chmod +x /opt/teledrive/teledrive
+/opt/teledrive/teledrive --version
+```
+
+### Opsi B — Build Manual dari Source (jika punya Go)
 ```bash
 # Untuk VPS Linux x86_64 (amd64)
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o teledrive ./cmd/teledrive
 
-# Untuk VPS Linux ARM64 (aarch64, misal Oracle Cloud / Hetzner CAX / Raspberry Pi)
+# Untuk VPS Linux ARM64 (aarch64)
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o teledrive ./cmd/teledrive
-```
 
-### Pasang binary & folder data di VPS
-```bash
 sudo mkdir -p /opt/teledrive /var/lib/teledrive
 sudo cp teledrive /opt/teledrive/teledrive
 sudo chmod +x /opt/teledrive/teledrive
