@@ -524,6 +524,16 @@ function renderFoldersGrid(folders) {
     }).join("");
 }
 
+const MAX_INLINE_THUMB_BYTES = 8 * 1024 * 1024;
+
+function handleCardThumbError(imgEl, fileId) {
+    if (!imgEl || !imgEl.parentElement) return;
+    const f = cachedFiles.find(x => x.id === fileId);
+    const ft = f ? getFileCategory(f.mime_type, f.name) : { category: "image", icon: "image" };
+    const ext = f ? getFileExt(f.name) : "";
+    imgEl.parentElement.innerHTML = `<span class="cat-${ft.category}">${getIcon(ft.icon, "icon-xl")}</span>${ext ? `<span class="file-ext-pill">${escapeHtml(ext)}</span>` : ""}`;
+}
+
 function renderFilesGrid(files) {
     const section = document.getElementById("files-section");
     const grid = document.getElementById("files-grid");
@@ -541,8 +551,9 @@ function renderFilesGrid(files) {
         const status = f.status === "done" ? "done" : "pending";
         const ext = getFileExt(f.name);
         const fallbackThumb = `<span class="cat-${ft.category}">${getIcon(ft.icon, "icon-xl")}</span>${ext ? `<span class="file-ext-pill">${escapeHtml(ext)}</span>` : ""}`;
-        const thumbHtml = (ft.category === "image" && !isHeicFile(f))
-            ? `<img src="/api/files/${encodeURIComponent(f.id)}/stream" loading="lazy" alt="${escapeHtml(f.name)}" onerror="this.parentElement.innerHTML='${escapeAttr(fallbackThumb)}'">`
+        const canInlineThumb = ft.category === "image" && !isHeicFile(f) && (f.size || 0) > 0 && (f.size || 0) <= MAX_INLINE_THUMB_BYTES;
+        const thumbHtml = canInlineThumb
+            ? `<img src="/api/files/${encodeURIComponent(f.id)}/stream" loading="lazy" decoding="async" alt="${escapeHtml(f.name)}" onerror="handleCardThumbError(this, '${f.id}')">`
             : fallbackThumb;
 
         return `
@@ -903,8 +914,9 @@ function renderDetailsPanel() {
     const status = item.status === "done" ? "done" : "pending";
     const rawUrl = buildRawUrl(item);
     const curlCmd = `curl -C - -O "${rawUrl}"`;
-    const previewHtml = ft.category === "image"
-        ? `<img src="/api/files/${encodeURIComponent(item.id)}/stream" alt="${escapeHtml(item.name)}">`
+    const canDetailsPreview = ft.category === "image" && !isHeicFile(item) && (item.size || 0) > 0 && (item.size || 0) <= MAX_INLINE_THUMB_BYTES;
+    const previewHtml = canDetailsPreview
+        ? `<img src="/api/files/${encodeURIComponent(item.id)}/stream" loading="lazy" alt="${escapeHtml(item.name)}" onerror="handleCardThumbError(this, '${item.id}')">`
         : `<span class="cat-${ft.category}">${getIcon(ft.icon, "icon-xl")}</span>`;
 
     bodyEl.innerHTML = `
@@ -1919,7 +1931,13 @@ async function renderHeicImage(streamUrl, file, container) {
     }
 }
 
-async function openPreview(file) {
+function retryCurrentPreview() {
+    if (previewIndex >= 0 && previewIndex < previewList.length) {
+        openPreview(previewList[previewIndex], true);
+    }
+}
+
+async function openPreview(file, forceReload = false) {
     revokePreviewBlob();
     previewZoom = 1;
 
@@ -1971,13 +1989,13 @@ async function openPreview(file) {
     if (zoomGroup) zoomGroup.style.display = cat === "image" ? "flex" : "none";
     applyPreviewZoom();
 
-    const streamUrl = `/api/files/${encodeURIComponent(file.id)}/stream`;
+    const cacheBust = forceReload ? `?retry=${Date.now()}` : "";
+    const streamUrl = `/api/files/${encodeURIComponent(file.id)}/stream${cacheBust}`;
     modal.style.display = "flex";
 
     if (cat === "video") {
         container.innerHTML = `
-            <video class="lightbox-video" controls autoplay playsinline>
-                <source src="${streamUrl}">
+            <video class="lightbox-video" src="${streamUrl}" controls autoplay playsinline preload="metadata">
                 Your browser cannot play this video codec.
             </video>`;
         const vid = container.querySelector("video");
@@ -1986,9 +2004,10 @@ async function openPreview(file) {
                 container.innerHTML = `
                     <div class="lightbox-fallback">
                         ${getIcon("film", "icon-xl")}
-                        <h3 style="font-size: 16px; font-weight: 500;">Codec not supported in this browser</h3>
-                        <p style="font-size: 13px; color: #9aa0a6;">Download or open the raw stream URL in VLC / IINA / mpv.</p>
-                        <div style="display: flex; gap: 8px; margin-top: 6px;">
+                        <h3 style="font-size: 16px; font-weight: 500;">Video preview failed or codec unsupported</h3>
+                        <p style="font-size: 13px; color: #9aa0a6;">Retry streaming, open the raw URL in VLC / IINA / mpv, or download the file.</p>
+                        <div style="display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; justify-content: center;">
+                            <button class="btn btn-secondary btn-sm" onclick="retryCurrentPreview()">Retry</button>
                             <button class="btn btn-secondary btn-sm" onclick="copyToClipboard('${escapeAttr(buildRawUrl(file))}')">Copy raw URL</button>
                             <button class="btn btn-primary btn-sm" onclick="downloadFile('${file.id}')">Download</button>
                         </div>
@@ -2004,13 +2023,26 @@ async function openPreview(file) {
                     <div style="font-size: 15px; font-weight: 500; color: #f1f3f4; word-break: break-word;">${escapeHtml(file.name)}</div>
                     <div style="font-size: 12px; color: #9aa0a6; margin-top: 4px;">${ext} &bull; ${formatSize(file.size)}</div>
                 </div>
-                <audio controls autoplay style="width: 100%;">
-                    <source src="${streamUrl}">
-                </audio>
+                <audio src="${streamUrl}" controls autoplay style="width: 100%;"></audio>
             </div>`;
+        const aud = container.querySelector("audio");
+        if (aud) {
+            aud.onerror = () => {
+                container.innerHTML = `
+                    <div class="lightbox-fallback">
+                        ${getIcon("music", "icon-xl")}
+                        <h3 style="font-size: 16px; font-weight: 500;">Audio preview failed</h3>
+                        <p style="font-size: 13px; color: #9aa0a6;">Could not load audio stream from Telegram.</p>
+                        <div style="display: flex; gap: 8px; margin-top: 6px;">
+                            <button class="btn btn-secondary btn-sm" onclick="retryCurrentPreview()">Retry</button>
+                            <button class="btn btn-primary btn-sm" onclick="downloadFile('${file.id}')">Download</button>
+                        </div>
+                    </div>`;
+            };
+        }
     } else if (cat === "image") {
         if (isHeicFile(file)) {
-            // Try native HEIC rendering first (works in Safari); fallback to in-browser heic2any decoder on Chrome/Firefox
+            container.innerHTML = `<div style="color: #9aa0a6; font-size: 13.5px;">Loading HEIC image...</div>`;
             const probe = new Image();
             probe.onload = () => {
                 container.innerHTML = `<img id="lightbox-active-img" class="lightbox-img" src="${streamUrl}" alt="${escapeHtml(file.name)}" ondblclick="adjustPreviewZoom(previewZoom > 1 ? -(previewZoom-1) : 0.75)">`;
@@ -2019,7 +2051,30 @@ async function openPreview(file) {
             probe.onerror = () => renderHeicImage(streamUrl, file, container);
             probe.src = streamUrl;
         } else {
-            container.innerHTML = `<img id="lightbox-active-img" class="lightbox-img" src="${streamUrl}" alt="${escapeHtml(file.name)}" ondblclick="adjustPreviewZoom(previewZoom > 1 ? -(previewZoom-1) : 0.75)">`;
+            container.innerHTML = `<div id="lightbox-img-loading" style="color: #9aa0a6; font-size: 13.5px;">Loading image...</div>`;
+            const img = new Image();
+            img.id = "lightbox-active-img";
+            img.className = "lightbox-img";
+            img.alt = file.name;
+            img.ondblclick = () => adjustPreviewZoom(previewZoom > 1 ? -(previewZoom - 1) : 0.75);
+            img.onload = () => {
+                container.innerHTML = "";
+                container.appendChild(img);
+                applyPreviewZoom();
+            };
+            img.onerror = () => {
+                container.innerHTML = `
+                    <div class="lightbox-fallback">
+                        ${getIcon("image", "icon-xl")}
+                        <h3 style="font-size: 16px; font-weight: 500;">Failed to load image preview</h3>
+                        <p style="font-size: 13px; color: #9aa0a6;">Telegram stream may have timed out or reconnected. Try again or download directly.</p>
+                        <div style="display: flex; gap: 8px; margin-top: 6px;">
+                            <button class="btn btn-secondary btn-sm" onclick="retryCurrentPreview()">Retry</button>
+                            <button class="btn btn-primary btn-sm" onclick="downloadFile('${file.id}')">Download (${formatSize(file.size)})</button>
+                        </div>
+                    </div>`;
+            };
+            img.src = streamUrl;
         }
     } else if (cat === "pdf") {
         container.innerHTML = `<iframe class="lightbox-pdf" src="${streamUrl}" title="${escapeHtml(file.name)}"></iframe>`;
@@ -2027,14 +2082,19 @@ async function openPreview(file) {
         container.innerHTML = `<pre class="lightbox-code-sheet">Loading document...</pre>`;
         try {
             const res = await fetch(streamUrl);
-            if (!res.ok) throw new Error("stream error");
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const text = await res.text();
             container.innerHTML = `<pre class="lightbox-code-sheet">${escapeHtml(text.slice(0, 150000))}</pre>`;
-        } catch (_) {
+        } catch (err) {
             container.innerHTML = `
                 <div class="lightbox-fallback">
                     ${getIcon("file-text", "icon-xl")}
-                    <p style="color: #f28b82;">Failed to load text preview.</p>
+                    <h3 style="font-size: 16px; font-weight: 500;">Failed to load text preview</h3>
+                    <p style="font-size: 13px; color: #9aa0a6;">${escapeHtml(err.message || "Stream error")}</p>
+                    <div style="display: flex; gap: 8px; margin-top: 6px;">
+                        <button class="btn btn-secondary btn-sm" onclick="retryCurrentPreview()">Retry</button>
+                        <button class="btn btn-primary btn-sm" onclick="downloadFile('${file.id}')">Download</button>
+                    </div>
                 </div>`;
         }
     } else {

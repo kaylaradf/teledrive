@@ -196,6 +196,7 @@ func (m *ClientManager) RestoreSnapshotByID(ctx context.Context, messageID int, 
 	if targetDoc == nil {
 		return fmt.Errorf("snapshot with message id %d not found", messageID)
 	}
+	m.CacheFileReference(messageID, targetDoc.ID, targetDoc.AccessHash, targetDoc.FileReference)
 
 	tempGz := filepath.Join(os.TempDir(), fmt.Sprintf("restored-%d.db.gz", messageID))
 	defer os.Remove(tempGz)
@@ -206,7 +207,7 @@ func (m *ClientManager) RestoreSnapshotByID(ctx context.Context, messageID int, 
 	}
 	defer out.Close()
 
-	if err := m.DownloadFull(ctx, targetDoc.ID, targetDoc.AccessHash, out); err != nil {
+	if err := m.DownloadFileFull(ctx, messageID, targetDoc.ID, targetDoc.AccessHash, out, nil); err != nil {
 		return fmt.Errorf("download backup snapshot: %w", err)
 	}
 	_ = out.Close()
@@ -250,8 +251,9 @@ func (m *ClientManager) DownloadSnapshotByID(ctx context.Context, messageID int,
 	if targetDoc == nil {
 		return fmt.Errorf("snapshot with message id %d not found", messageID)
 	}
+	m.CacheFileReference(messageID, targetDoc.ID, targetDoc.AccessHash, targetDoc.FileReference)
 
-	return m.DownloadFull(ctx, targetDoc.ID, targetDoc.AccessHash, w)
+	return m.DownloadFileFull(ctx, messageID, targetDoc.ID, targetDoc.AccessHash, w, nil)
 }
 
 // DeleteMessages deletes one or more messages from the Storage Channel.

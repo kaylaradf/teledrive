@@ -28,7 +28,7 @@ func (m *ClientManager) UploadPart(ctx context.Context, fileID int64, partIndex 
 	if limiter == nil {
 		limiter = NewSafeLimiter()
 	}
-	return limiter.ExecuteWithFloodWait(ctx, func() error {
+	err := limiter.ExecuteWithFloodWait(ctx, func() error {
 		_, err := m.API().UploadSaveBigFilePart(ctx, &tg.UploadSaveBigFilePartRequest{
 			FileID:         fileID,
 			FilePart:       partIndex,
@@ -37,6 +37,10 @@ func (m *ClientManager) UploadPart(ctx context.Context, fileID int64, partIndex 
 		})
 		return err
 	})
+	if err == nil {
+		m.TouchActivity()
+	}
+	return err
 }
 
 // CompleteUpload commits uploaded parts as a document message in the Storage Channel.
@@ -89,8 +93,14 @@ func (m *ClientManager) CompleteUpload(ctx context.Context, fileID int64, totalP
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("send media to storage channel: %w", err)
 	}
+	m.TouchActivity()
 
-	return extractDocumentInfo(updates)
+	msgID, docID, docHash, fileRef, err := extractDocumentInfo(updates)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	m.CacheFileReference(msgID, docID, docHash, fileRef)
+	return msgID, docID, docHash, nil
 }
 
 // UploadFromReader streams an entire io.Reader to Telegram in sequential 512KB parts.
@@ -152,7 +162,7 @@ func (m *ClientManager) UploadFromReader(ctx context.Context, r io.Reader, size 
 	return msgID, docID, docHash, shaHex, nil
 }
 
-func extractDocumentInfo(updates tg.UpdatesClass) (int, int64, int64, error) {
+func extractDocumentInfo(updates tg.UpdatesClass) (int, int64, int64, []byte, error) {
 	switch u := updates.(type) {
 	case *tg.Updates:
 		for _, up := range u.Updates {
@@ -168,14 +178,14 @@ func extractDocumentInfo(updates tg.UpdatesClass) (int, int64, int64, error) {
 			}
 		}
 	}
-	return 0, 0, 0, fmt.Errorf("could not find document media in Telegram updates response")
+	return 0, 0, 0, nil, fmt.Errorf("could not find document media in Telegram updates response")
 }
 
-func parseMessageDocument(msg *tg.Message) (int, int64, int64, error) {
+func parseMessageDocument(msg *tg.Message) (int, int64, int64, []byte, error) {
 	if media, ok := msg.Media.(*tg.MessageMediaDocument); ok {
 		if doc, ok := media.Document.(*tg.Document); ok {
-			return msg.ID, doc.ID, doc.AccessHash, nil
+			return msg.ID, doc.ID, doc.AccessHash, doc.FileReference, nil
 		}
 	}
-	return 0, 0, 0, fmt.Errorf("message did not contain a document media object")
+	return 0, 0, 0, nil, fmt.Errorf("message did not contain a document media object")
 }

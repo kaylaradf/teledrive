@@ -1,9 +1,12 @@
 package web
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,8 +17,9 @@ import (
 )
 
 func (s *Server) handleListFolders(w http.ResponseWriter, r *http.Request) {
+	database := s.getDB()
 	if r.URL.Query().Get("all") == "true" {
-		folders, err := s.db.ListAllFolders()
+		folders, err := database.ListAllFolders()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -35,7 +39,7 @@ func (s *Server) handleListFolders(w http.ResponseWriter, r *http.Request) {
 		parentID = &p
 	}
 
-	folders, err := s.db.ListFolders(parentID)
+	folders, err := database.ListFolders(parentID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -57,7 +61,7 @@ func (s *Server) handleCreateFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	folder, err := s.db.CreateFolder(body.Name, body.ParentID)
+	folder, err := s.getDB().CreateFolder(body.Name, body.ParentID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -78,14 +82,15 @@ func (s *Server) handleUpdateFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	database := s.getDB()
 	if body.Name != nil && *body.Name != "" {
-		if err := s.db.RenameFolder(id, *body.Name); err != nil {
+		if err := database.RenameFolder(id, *body.Name); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}
 	if body.ParentID != nil {
-		if err := s.db.MoveFolder(id, body.ParentID); err != nil {
+		if err := database.MoveFolder(id, body.ParentID); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -95,7 +100,7 @@ func (s *Server) handleUpdateFolder(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteFolder(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.db.DeleteFolder(id); err != nil {
+	if err := s.getDB().DeleteFolder(id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -103,13 +108,14 @@ func (s *Server) handleDeleteFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
+	database := s.getDB()
 	search := r.URL.Query().Get("search")
 	status := r.URL.Query().Get("status")
 	if search != "" || status == "pending" || status == "done" {
 		if status == "" {
 			status = "all"
 		}
-		files, _, err := s.db.ListFilesV1(search, status, 250, 0)
+		files, _, err := database.ListFilesV1(search, status, 250, 0)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -127,7 +133,7 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		folderID = &f
 	}
 
-	files, err := s.db.ListFiles(folderID)
+	files, err := database.ListFiles(folderID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -140,7 +146,7 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetStats(w http.ResponseWriter, r *http.Request) {
-	stats, err := s.db.GetStorageStats()
+	stats, err := s.getDB().GetStorageStats()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -160,14 +166,15 @@ func (s *Server) handleUpdateFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	database := s.getDB()
 	if body.Name != nil && *body.Name != "" {
-		if err := s.db.RenameFile(id, *body.Name); err != nil {
+		if err := database.RenameFile(id, *body.Name); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}
 	if body.FolderID != nil {
-		if err := s.db.MoveFile(id, body.FolderID); err != nil {
+		if err := database.MoveFile(id, body.FolderID); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -177,16 +184,17 @@ func (s *Server) handleUpdateFile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.db.DeleteFile(id); err != nil {
+	if err := s.getDB().DeleteFile(id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.cache.Delete(id)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleFileStream(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	file, err := s.db.GetFile(id)
+	file, err := s.getDB().GetFile(id)
 	if err != nil {
 		http.Error(w, "file not found", http.StatusNotFound)
 		return
@@ -196,7 +204,7 @@ func (s *Server) handleFileStream(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	file, err := s.db.GetFile(id)
+	file, err := s.getDB().GetFile(id)
 	if err != nil {
 		http.Error(w, "file not found", http.StatusNotFound)
 		return
@@ -255,119 +263,192 @@ func detectStreamMime(mimeType, fileName string) string {
 	return mimeType
 }
 
+// buildContentDisposition builds an RFC 5987 safe Content-Disposition header for ASCII and Unicode filenames.
+func buildContentDisposition(disposition, fileName string) string {
+	safeASCII := strings.Map(func(r rune) rune {
+		if r == '"' || r == '\\' || r == '\r' || r == '\n' || r < 0x20 || r > 0x7e {
+			return '_'
+		}
+		return r
+	}, fileName)
+	if safeASCII == "" {
+		safeASCII = "download"
+	}
+	return fmt.Sprintf(`%s; filename="%s"; filename*=UTF-8''%s`, disposition, safeASCII, url.PathEscape(fileName))
+}
+
+// lazyStreamWriter delays writing HTTP headers and Content-Length until the first chunk is ready,
+// preventing premature Content-Length mismatches (which reverse proxies like Cloudflare turn into 502 Bad Gateway).
+type lazyStreamWriter struct {
+	w            http.ResponseWriter
+	flusher      http.Flusher
+	onFirstWrite func()
+	wroteHeaders bool
+	teeBuf       *bytes.Buffer
+}
+
+func (lw *lazyStreamWriter) Write(p []byte) (int, error) {
+	if !lw.wroteHeaders {
+		lw.wroteHeaders = true
+		if lw.onFirstWrite != nil {
+			lw.onFirstWrite()
+		}
+	}
+	if lw.teeBuf != nil && len(p) > 0 {
+		_, _ = lw.teeBuf.Write(p)
+	}
+	n, err := lw.w.Write(p)
+	if lw.flusher != nil {
+		lw.flusher.Flush()
+	}
+	return n, err
+}
+
 func (s *Server) serveFileStream(w http.ResponseWriter, r *http.Request, file *db.File) {
+	contentType := detectStreamMime(file.MimeType, file.Name)
+	s.serveTelegramFile(w, r, file, contentType, "inline", true)
+}
+
+func (s *Server) serveFileDownload(w http.ResponseWriter, r *http.Request, file *db.File) {
+	contentType := file.MimeType
+	if contentType == "" {
+		contentType = detectStreamMime(file.MimeType, file.Name)
+	}
+	disposition := "attachment"
+	if r.URL.Query().Get("inline") == "1" {
+		disposition = "inline"
+		contentType = detectStreamMime(file.MimeType, file.Name)
+	}
+	s.serveTelegramFile(w, r, file, contentType, disposition, disposition == "inline")
+}
+
+func (s *Server) serveTelegramFile(w http.ResponseWriter, r *http.Request, file *db.File, contentType, disposition string, allowBrowserCache bool) {
+	etag := fmt.Sprintf(`"%s-%d"`, file.ID, file.Size)
+	dispHeader := buildContentDisposition(disposition, file.Name)
+
+	// 1. Handle 0-byte files cleanly without calling Telegram
+	if file.Size <= 0 {
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Disposition", dispHeader)
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Content-Length", "0")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	// 2. Serve instantaneously from bounded disk cache for small files/previews (<= 8 MB)
+	if s.cache != nil {
+		if cf, info, ok := s.cache.Open(file.ID, file.Size); ok {
+			defer cf.Close()
+			w.Header().Set("Content-Type", contentType)
+			w.Header().Set("Content-Disposition", dispHeader)
+			w.Header().Set("ETag", etag)
+			if allowBrowserCache {
+				w.Header().Set("Cache-Control", "private, max-age=3600")
+			}
+			http.ServeContent(w, r, file.Name, info.ModTime(), cf)
+			return
+		}
+	}
+
+	// 3. Handle HEAD requests immediately without pulling bytes from Telegram
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Disposition", dispHeader)
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Content-Length", strconv.FormatInt(file.Size, 10))
+		if allowBrowserCache {
+			w.Header().Set("Cache-Control", "private, max-age=3600")
+		}
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
 	if s.tg == nil {
 		http.Error(w, "Telegram storage client is not connected", http.StatusServiceUnavailable)
 		return
 	}
-	docID, _ := strconv.ParseInt(file.TelegramFileID, 10, 64)
-	docHash, _ := strconv.ParseInt(file.TelegramAccessHash, 10, 64)
-
-	w.Header().Set("Content-Type", detectStreamMime(file.MimeType, file.Name))
-	w.Header().Set("Accept-Ranges", "bytes")
 
 	rangeHeader := r.Header.Get("Range")
 	start, end, hasRange, err := telegram.ParseRange(rangeHeader, file.Size)
 	if err != nil {
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", file.Size))
 		http.Error(w, "invalid range", http.StatusRequestedRangeNotSatisfiable)
 		return
 	}
 
-	var streamErr error
-	if hasRange {
-		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, file.Size))
-		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
-		w.WriteHeader(http.StatusPartialContent)
-
-		if file.IsEncrypted == 1 {
-			key, iv := crypto.DeriveFileStreamKeyAndIV(s.cfg.SecretKey, file.ID)
-			streamErr = s.tg.DownloadRange(r.Context(), docID, docHash, start, end, w, s.limiter, func(data []byte, offset int64) ([]byte, error) {
-				return crypto.TransformBytes(data, key, iv, offset)
-			})
-		} else {
-			streamErr = s.tg.DownloadRange(r.Context(), docID, docHash, start, end, w, s.limiter)
-		}
-		if streamErr != nil && r.Context().Err() == nil {
-			fmt.Printf("[Stream] Range stream error for %s (%s): %v\n", file.Name, file.ID, streamErr)
-		}
-		return
-	}
-
-	w.Header().Set("Content-Length", strconv.FormatInt(file.Size, 10))
-	w.WriteHeader(http.StatusOK)
-
-	if file.IsEncrypted == 1 {
-		key, iv := crypto.DeriveFileStreamKeyAndIV(s.cfg.SecretKey, file.ID)
-		dw, _ := crypto.DecryptStreamWriter(w, key, iv, 0)
-		streamErr = s.tg.DownloadFull(r.Context(), docID, docHash, dw, s.limiter)
-	} else {
-		streamErr = s.tg.DownloadFull(r.Context(), docID, docHash, w, s.limiter)
-	}
-	if streamErr != nil && r.Context().Err() == nil {
-		fmt.Printf("[Stream] Full stream error for %s (%s): %v\n", file.Name, file.ID, streamErr)
-	}
-}
-
-func (s *Server) serveFileDownload(w http.ResponseWriter, r *http.Request, file *db.File) {
-	if s.tg == nil {
-		http.Error(w, "Telegram storage client is not connected", http.StatusServiceUnavailable)
-		return
-	}
 	docID, _ := strconv.ParseInt(file.TelegramFileID, 10, 64)
 	docHash, _ := strconv.ParseInt(file.TelegramAccessHash, 10, 64)
 
-	contentType := file.MimeType
-	if contentType == "" {
-		contentType = "application/octet-stream"
+	flusher, _ := w.(http.Flusher)
+	var cacheBuf *bytes.Buffer
+	if !hasRange && s.cache != nil && file.Size <= s.cache.maxItemBytes {
+		cacheBuf = bytes.NewBuffer(make([]byte, 0, file.Size))
 	}
-	if r.URL.Query().Get("inline") == "1" {
-		w.Header().Set("Content-Type", contentType)
-		w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=\"%s\"", file.Name))
-	} else {
-		w.Header().Set("Content-Type", contentType)
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", file.Name))
-	}
-	w.Header().Set("Accept-Ranges", "bytes")
 
-	rangeHeader := r.Header.Get("Range")
-	if rangeHeader != "" {
-		start, end, hasRange, err := telegram.ParseRange(rangeHeader, file.Size)
-		if err != nil {
-			http.Error(w, "invalid range", http.StatusRequestedRangeNotSatisfiable)
-			return
-		}
-		if hasRange {
-			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, file.Size))
-			w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
-			w.WriteHeader(http.StatusPartialContent)
-
-			var dlErr error
-			if file.IsEncrypted == 1 {
-				key, iv := crypto.DeriveFileStreamKeyAndIV(s.cfg.SecretKey, file.ID)
-				dlErr = s.tg.DownloadRange(r.Context(), docID, docHash, start, end, w, s.limiter, func(data []byte, offset int64) ([]byte, error) {
-					return crypto.TransformBytes(data, key, iv, offset)
-				})
+	lw := &lazyStreamWriter{
+		w:       w,
+		flusher: flusher,
+		teeBuf:  cacheBuf,
+		onFirstWrite: func() {
+			w.Header().Set("Content-Type", contentType)
+			w.Header().Set("Content-Disposition", dispHeader)
+			w.Header().Set("Accept-Ranges", "bytes")
+			w.Header().Set("ETag", etag)
+			if allowBrowserCache {
+				w.Header().Set("Cache-Control", "private, max-age=3600")
+			}
+			if hasRange {
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, file.Size))
+				w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+				w.WriteHeader(http.StatusPartialContent)
 			} else {
-				dlErr = s.tg.DownloadRange(r.Context(), docID, docHash, start, end, w, s.limiter)
+				w.Header().Set("Content-Length", strconv.FormatInt(file.Size, 10))
+				w.WriteHeader(http.StatusOK)
 			}
-			if dlErr != nil && r.Context().Err() == nil {
-				fmt.Printf("[Download] Range download error for %s (%s): %v\n", file.Name, file.ID, dlErr)
-			}
-			return
-		}
+		},
 	}
 
-	w.Header().Set("Content-Length", strconv.FormatInt(file.Size, 10))
-	var dlErr error
+	var decryptor telegram.DecryptorFunc
 	if file.IsEncrypted == 1 {
 		key, iv := crypto.DeriveFileStreamKeyAndIV(s.cfg.SecretKey, file.ID)
-		dw, _ := crypto.DecryptStreamWriter(w, key, iv, 0)
-		dlErr = s.tg.DownloadFull(r.Context(), docID, docHash, dw, s.limiter)
-	} else {
-		dlErr = s.tg.DownloadFull(r.Context(), docID, docHash, w, s.limiter)
+		decryptor = func(data []byte, offset int64) ([]byte, error) {
+			return crypto.TransformBytes(data, key, iv, offset)
+		}
 	}
-	if dlErr != nil && r.Context().Err() == nil {
-		fmt.Printf("[Download] Full download error for %s (%s): %v\n", file.Name, file.ID, dlErr)
+
+	streamErr := s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
+		if hasRange {
+			return s.tg.DownloadFileRange(runCtx, file.TelegramMessageID, docID, docHash, start, end, lw, s.limiter, decryptor)
+		}
+		return s.tg.DownloadFileFull(runCtx, file.TelegramMessageID, docID, docHash, lw, s.limiter, decryptor)
+	})
+
+	if streamErr != nil {
+		if r.Context().Err() != nil {
+			// Client closed the browser tab / aborted range request cleanly
+			return
+		}
+		fmt.Printf("[Stream/%s] error for %s (%s, msg %d): %v\n", disposition, file.Name, file.ID, file.TelegramMessageID, streamErr)
+		if !lw.wroteHeaders {
+			low := strings.ToLower(streamErr.Error())
+			switch {
+			case strings.Contains(low, "not connected") || strings.Contains(low, "reconnecting") || strings.Contains(low, "connecting"):
+				w.Header().Set("Retry-After", "3")
+				http.Error(w, "Telegram storage is reconnecting, please retry in a moment: "+streamErr.Error(), http.StatusServiceUnavailable)
+			case strings.Contains(low, "not found") || strings.Contains(low, "msg_id_invalid"):
+				http.Error(w, "File message not found in Telegram storage channel", http.StatusNotFound)
+			default:
+				http.Error(w, "Failed to stream file from Telegram: "+streamErr.Error(), http.StatusBadGateway)
+			}
+		}
+		return
+	}
+
+	// Cache completed full downloads/streams of small files for instant subsequent previews
+	if cacheBuf != nil && int64(cacheBuf.Len()) == file.Size {
+		s.cache.Put(file.ID, cacheBuf.Bytes())
 	}
 }
 

@@ -130,6 +130,7 @@ func (s *Server) storeStreamToTelegram(ctx context.Context, r io.Reader, size in
 	// Upsert semantics: soft-delete any existing active file with the same name in the same folder
 	if existing, fErr := database.FindFileByName(fileName, folderID); fErr == nil && existing != nil {
 		_ = database.SoftDeleteFile(existing.ID)
+		s.cache.Delete(existing.ID)
 	}
 
 	fileUID := db.GenerateID()
@@ -429,6 +430,7 @@ func (s *Server) deleteFileForV1(w http.ResponseWriter, r *http.Request, file *d
 			return
 		}
 	}
+	s.cache.Delete(file.ID)
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{

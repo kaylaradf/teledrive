@@ -13,9 +13,10 @@ import (
 	"github.com/gotd/td/tgerr"
 )
 
-// SafeLimiter coordinates single-worker upload concurrency, pacing, and flood wait/transient error backoff.
+// SafeLimiter coordinates single-worker upload concurrency, bounded download concurrency, pacing, and flood wait/transient error backoff.
 type SafeLimiter struct {
 	uploadMu       sync.Mutex
+	downloadSem    chan struct{}
 	pacingDelay    time.Duration
 	maxRetries     int
 	retryBaseDelay time.Duration
@@ -24,6 +25,7 @@ type SafeLimiter struct {
 
 func NewSafeLimiter() *SafeLimiter {
 	return &SafeLimiter{
+		downloadSem:    make(chan struct{}, 4),
 		pacingDelay:    30 * time.Millisecond,
 		maxRetries:     5,
 		retryBaseDelay: 500 * time.Millisecond,
@@ -36,6 +38,20 @@ func (l *SafeLimiter) AcquireUpload() func() {
 	l.uploadMu.Lock()
 	return func() {
 		l.uploadMu.Unlock()
+	}
+}
+
+// AcquireDownload acquires a bounded concurrency slot for a single MTProto download chunk RPC.
+// Respects context cancellation so aborted HTTP requests never block or leak slots.
+func (l *SafeLimiter) AcquireDownload(ctx context.Context) (func(), error) {
+	if l == nil || l.downloadSem == nil {
+		return func() {}, nil
+	}
+	select {
+	case l.downloadSem <- struct{}{}:
+		return func() { <-l.downloadSem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 

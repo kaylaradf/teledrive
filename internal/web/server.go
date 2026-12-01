@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ type Server struct {
 	db        *db.DB
 	tg        *telegram.ClientManager
 	limiter   *telegram.SafeLimiter
+	cache     *fileCache
 	mux       *http.ServeMux
 	templates *template.Template
 
@@ -37,6 +39,12 @@ type Server struct {
 	// In-memory unlock cache for password-protected share tokens
 	unlockedMu     sync.RWMutex
 	unlockedTokens map[string]time.Time
+}
+
+func (s *Server) getDB() *db.DB {
+	s.dbMu.RLock()
+	defer s.dbMu.RUnlock()
+	return s.db
 }
 
 func NewServer(cfg *app.Config, database *db.DB, tgManager *telegram.ClientManager) (*Server, error) {
@@ -50,6 +58,7 @@ func NewServer(cfg *app.Config, database *db.DB, tgManager *telegram.ClientManag
 		db:             database,
 		tg:             tgManager,
 		limiter:        telegram.NewSafeLimiter(),
+		cache:          newFileCache("", cacheMaxFileSize, cacheMaxTotalSize),
 		mux:            http.NewServeMux(),
 		templates:      tmpl,
 		unlockedTokens: make(map[string]time.Time),
@@ -163,6 +172,13 @@ func (s *Server) routes() {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			fmt.Fprintf(os.Stderr, "[HTTP PANIC] %s %s: %v\n%s\n", r.Method, r.URL.Path, rec, debug.Stack())
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+		}
+	}()
+
 	// Support Windows WebClient DavWWWRoot syntax
 	if strings.HasPrefix(r.URL.Path, "/DavWWWRoot") {
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/DavWWWRoot")

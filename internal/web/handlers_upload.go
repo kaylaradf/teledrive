@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,7 +32,7 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tgFileID := telegram.GenerateRandomID()
-	session, err := s.db.CreateUploadSession(body.FolderID, body.Name, body.Size, body.MimeType, totalParts, tgFileID)
+	session, err := s.getDB().CreateUploadSession(body.FolderID, body.Name, body.Size, body.MimeType, totalParts, tgFileID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -46,10 +47,18 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
+	if s.tg == nil {
+		http.Error(w, "Telegram storage client is not connected", http.StatusServiceUnavailable)
+		return
+	}
+
 	// Parse 10 MB max memory for chunk
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
 		http.Error(w, "parse multipart form error", http.StatusBadRequest)
 		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
 	}
 
 	sessionID := r.FormValue("session_id")
@@ -59,7 +68,8 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, err := s.db.GetUploadSession(sessionID)
+	database := s.getDB()
+	session, err := database.GetUploadSession(sessionID)
 	if err != nil {
 		http.Error(w, "upload session not found", http.StatusNotFound)
 		return
@@ -89,42 +99,55 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 	unlock := s.limiter.AcquireUpload()
 	defer unlock()
 
-	for offset := 0; offset < len(chunkData); offset += telegram.PartSize {
-		end := offset + telegram.PartSize
-		if end > len(chunkData) {
-			end = len(chunkData)
-		}
-		partSlice := chunkData[offset:end]
-		currentPartIndex := basePartIndex + (offset / telegram.PartSize)
+	err = s.tg.WithClient(ctx, func(runCtx context.Context) error {
+		for offset := 0; offset < len(chunkData); offset += telegram.PartSize {
+			end := offset + telegram.PartSize
+			if end > len(chunkData) {
+				end = len(chunkData)
+			}
+			partSlice := chunkData[offset:end]
+			currentPartIndex := basePartIndex + (offset / telegram.PartSize)
 
-		if currentPartIndex >= session.TotalParts {
-			break
-		}
+			if currentPartIndex >= session.TotalParts {
+				break
+			}
 
-		// Encrypt part slice at exact byte offset in file
-		fileByteOffset := int64(currentPartIndex) * int64(telegram.PartSize)
-		encSlice, encErr := crypto.TransformBytes(partSlice, encKey, encIV, fileByteOffset)
-		if encErr != nil {
-			http.Error(w, fmt.Sprintf("encrypt part %d: %v", currentPartIndex, encErr), http.StatusInternalServerError)
+			// Encrypt part slice at exact byte offset in file
+			fileByteOffset := int64(currentPartIndex) * int64(telegram.PartSize)
+			encSlice, encErr := crypto.TransformBytes(partSlice, encKey, encIV, fileByteOffset)
+			if encErr != nil {
+				return fmt.Errorf("encrypt part %d: %w", currentPartIndex, encErr)
+			}
+
+			if err := s.tg.UploadPart(runCtx, session.TelegramFileID, currentPartIndex, session.TotalParts, encSlice, s.limiter); err != nil {
+				return fmt.Errorf("upload MTProto part %d: %w", currentPartIndex, err)
+			}
+
+			_, _ = database.IncrementUploadPart(session.ID)
+			if err := s.limiter.Pace(runCtx); err != nil {
+				return fmt.Errorf("upload canceled: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			http.Error(w, err.Error(), http.StatusRequestTimeout)
 			return
 		}
-
-		if err := s.tg.UploadPart(ctx, session.TelegramFileID, currentPartIndex, session.TotalParts, encSlice, s.limiter); err != nil {
-			http.Error(w, fmt.Sprintf("upload MTProto part %d: %v", currentPartIndex, err), http.StatusInternalServerError)
-			return
-		}
-
-		_, _ = s.db.IncrementUploadPart(session.ID)
-		if err := s.limiter.Pace(ctx); err != nil {
-			http.Error(w, fmt.Sprintf("upload canceled: %v", err), http.StatusRequestTimeout)
-			return
-		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
 	w.WriteHeader(http.StatusOK)
 }
 
 func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
+	if s.tg == nil {
+		http.Error(w, "Telegram storage client is not connected", http.StatusServiceUnavailable)
+		return
+	}
+
 	var body struct {
 		SessionID string `json:"session_id"`
 	}
@@ -133,20 +156,29 @@ func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, err := s.db.GetUploadSession(body.SessionID)
+	database := s.getDB()
+	session, err := database.GetUploadSession(body.SessionID)
 	if err != nil {
 		http.Error(w, "upload session not found", http.StatusNotFound)
 		return
 	}
 
-	ctx := r.Context()
-	msgID, docID, accessHash, err := s.tg.CompleteUpload(ctx, session.TelegramFileID, session.TotalParts, session.Name, session.MimeType, s.limiter)
+	var msgID int
+	var docID, accessHash int64
+	err = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
+		if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
+			return err
+		}
+		var cErr error
+		msgID, docID, accessHash, cErr = s.tg.CompleteUpload(runCtx, session.TelegramFileID, session.TotalParts, session.Name, session.MimeType, s.limiter)
+		return cErr
+	})
 	if err != nil {
 		http.Error(w, fmt.Sprintf("finalize upload on Telegram: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	file, err := s.db.CreateFileWithID(
+	file, err := database.CreateFileWithID(
 		session.ID,
 		session.FolderID,
 		session.Name,
@@ -163,7 +195,7 @@ func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = s.db.DeleteUploadSession(session.ID)
+	_ = database.DeleteUploadSession(session.ID)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)

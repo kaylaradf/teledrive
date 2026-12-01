@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.7.2] - 2026-12-01
+
+### Fixed
+- **Cloudflare Tunnel `502 Bad Gateway` on `/download` & `/stream`**:
+  - Delayed writing HTTP `Content-Length` / status headers until the first Telegram chunk succeeds (`lazyStreamWriter`) and added per-chunk `http.Flusher.Flush()`, eliminating abrupt TCP connection resets (`502 Bad Gateway`) when MTProto returns an error or reconnects.
+  - Added proper `HEAD` request handling (instant headers without pulling file bytes from Telegram), 0-byte file handling, RFC 5987 safe `Content-Disposition` headers, and HTTP panic recovery.
+- **Previews & Downloads Failing After Some Time (`FILE_REFERENCE_EXPIRED` & `FILE_MIGRATE_X`)**:
+  - Added automatic `FileReference` caching and transparent refresh via `channels.getMessages` whenever Telegram returns `FILE_REFERENCE_EMPTY` / `FILE_REFERENCE_EXPIRED` / `FILE_REFERENCE_INVALID`.
+  - Added transparent cross-DC `FILE_MIGRATE_X` download support via `gotd/td` `Client.DC(...)`.
+  - Upgraded background MTProto keepalive from `Auth().Status` to lightweight `client.Ping(ctx)` with activity-skipping and 2-strike tolerance so active streams and uploads are never prematurely killed.
+  - Added per-chunk 30s RPC timeout, bounded 4-slot download concurrency semaphore (`AcquireDownload`), and wrapped all download/upload/WebDAV MTProto calls in `WithClient`.
+- **Faster & More Reliable Previews**:
+  - Added bounded on-disk LRU cache (<= 8 MB per item, 150 MB cap) with `ETag`, `Cache-Control`, and `http.ServeContent` Range/304 support so thumbnails and repeated previews load in milliseconds without flooding MTProto.
+  - Fixed HTML5 `<video>` / `<audio>` `onerror` handling in Lightbox, added loading state + one-click Retry buttons for image/video/audio/text previews, and capped automatic Grid/Details inline thumbnails to <= 8 MB images.
+
 ## [1.7.1] - 2026-11-30
 
 ### Fixed

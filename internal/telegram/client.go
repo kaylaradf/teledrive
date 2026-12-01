@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cenkalti/backoff/v4"
@@ -18,7 +20,16 @@ const (
 	ConnStateConnecting   = "connecting"
 	ConnStateConnected    = "connected"
 	ConnStateReconnecting = "reconnecting"
+
+	fileRefCacheTTL = 25 * time.Minute
 )
+
+type cachedFileRef struct {
+	DocID         int64
+	AccessHash    int64
+	FileReference []byte
+	FetchedAt     time.Time
+}
 
 type ClientManager struct {
 	mu                  sync.RWMutex
@@ -40,6 +51,11 @@ type ClientManager struct {
 	cachedAccount *AccountInfo
 	readyCh       chan struct{}
 	reconnectCh   chan struct{}
+	lastActivity  atomic.Int64
+
+	// File reference cache keyed by Telegram storage channel message ID
+	fileRefMu sync.RWMutex
+	fileRefs  map[int]cachedFileRef
 }
 
 func newGotdClient(appID int, appHash string, storage *EncryptedSessionStorage) (*telegram.Client, *tg.Client) {
@@ -86,7 +102,13 @@ func NewClientManager(database *db.DB, appID int, appHash, secretKey string) *Cl
 		state:       ConnStateDisconnected,
 		readyCh:     make(chan struct{}),
 		reconnectCh: make(chan struct{}, 1),
+		fileRefs:    make(map[int]cachedFileRef),
 	}
+}
+
+// TouchActivity records recent successful MTProto RPC traffic so keepalive skips redundant pings.
+func (m *ClientManager) TouchActivity() {
+	m.lastActivity.Store(time.Now().UnixNano())
 }
 
 // Client returns the underlying gotd telegram.Client.
@@ -215,11 +237,15 @@ func (m *ClientManager) StartBackground(ctx context.Context) {
 				m.mu.Unlock()
 
 				retryDelay = 2 * time.Second
+				m.TouchActivity()
 				fmt.Println("✓ MTProto persistent connection established.")
 
-				// Periodic keepalive & manual reconnect listener
-				keepalive := time.NewTicker(60 * time.Second)
+				// Lightweight keepalive & manual reconnect listener:
+				// Uses low-level MTProto Ping, skips when recent transfer traffic succeeded,
+				// and requires 2 consecutive failures before recycling so heavy streams aren't interrupted.
+				keepalive := time.NewTicker(45 * time.Second)
 				defer keepalive.Stop()
+				consecutivePingFails := 0
 
 				for {
 					select {
@@ -229,12 +255,26 @@ func (m *ClientManager) StartBackground(ctx context.Context) {
 						fmt.Println("↻ MTProto manual reconnect triggered.")
 						return fmt.Errorf("manual reconnect requested")
 					case <-keepalive.C:
-						pingCtx, pCancel := context.WithTimeout(runCtx, 12*time.Second)
-						_, pErr := client.Auth().Status(pingCtx)
+						lastAct := time.Unix(0, m.lastActivity.Load())
+						if time.Since(lastAct) < 35*time.Second {
+							consecutivePingFails = 0
+							continue
+						}
+						pingCtx, pCancel := context.WithTimeout(runCtx, 20*time.Second)
+						pErr := client.Ping(pingCtx)
 						pCancel()
-						if pErr != nil && runCtx.Err() == nil {
-							fmt.Fprintf(os.Stderr, "⚠️ MTProto keepalive check failed (%v); reconnecting...\n", pErr)
-							return fmt.Errorf("keepalive failed: %w", pErr)
+						if pErr == nil {
+							consecutivePingFails = 0
+							m.TouchActivity()
+							continue
+						}
+						if runCtx.Err() != nil {
+							return runCtx.Err()
+						}
+						consecutivePingFails++
+						fmt.Fprintf(os.Stderr, "⚠️ MTProto keepalive ping failed (%d/2): %v\n", consecutivePingFails, pErr)
+						if consecutivePingFails >= 2 {
+							return fmt.Errorf("keepalive failed twice: %w", pErr)
 						}
 					}
 				}
@@ -276,39 +316,176 @@ func (m *ClientManager) TriggerReconnect() {
 	}
 }
 
+// waitUntilConnected waits for the background MTProto supervisor to reach ConnStateConnected.
+func (m *ClientManager) waitUntilConnected(ctx context.Context, timeout time.Duration) error {
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	for {
+		m.mu.RLock()
+		state := m.state
+		readyCh := m.readyCh
+		lastErr := m.lastError
+		m.mu.RUnlock()
+
+		if state == ConnStateConnected {
+			return nil
+		}
+
+		select {
+		case <-readyCh:
+			// Re-check state in case readyCh belonged to an older cycle
+			continue
+		case <-waitCtx.Done():
+			m.mu.RLock()
+			curState := m.state
+			curErr := m.lastError
+			m.mu.RUnlock()
+			if curState == ConnStateConnected {
+				return nil
+			}
+			if curErr != "" {
+				return fmt.Errorf("telegram client not connected (%s): %s", curState, curErr)
+			}
+			if lastErr != "" {
+				return fmt.Errorf("telegram client not connected (%s): %s", curState, lastErr)
+			}
+			return fmt.Errorf("telegram client not connected (%s)", curState)
+		}
+	}
+}
+
 // WithClient executes fn using the persistent background MTProto connection if active,
 // avoiding concurrent client.Run() calls. Falls back to Run() for one-off CLI commands.
 func (m *ClientManager) WithClient(ctx context.Context, fn func(ctx context.Context) error) error {
 	m.mu.RLock()
 	running := m.bgRunning
-	state := m.state
-	readyCh := m.readyCh
 	m.mu.RUnlock()
 
 	if !running {
 		return m.Run(ctx, fn)
 	}
 
-	if state != ConnStateConnected {
-		waitCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-		defer cancel()
-		select {
-		case <-readyCh:
-		case <-waitCtx.Done():
-			m.mu.RLock()
-			curState := m.state
-			lastErr := m.lastError
-			m.mu.RUnlock()
-			if curState != ConnStateConnected {
-				if lastErr != "" {
-					return fmt.Errorf("telegram client not connected (%s): %s", curState, lastErr)
-				}
-				return fmt.Errorf("telegram client not connected (%s)", curState)
+	if err := m.waitUntilConnected(ctx, 15*time.Second); err != nil {
+		return err
+	}
+
+	err := fn(ctx)
+	if err != nil {
+		low := strings.ToLower(err.Error())
+		if strings.Contains(low, "engine was closed") || strings.Contains(low, "client is closed") {
+			m.TriggerReconnect()
+		}
+	}
+	return err
+}
+
+// GetCachedFileReference returns a cached document file_reference if fresh.
+func (m *ClientManager) GetCachedFileReference(msgID int) (cachedFileRef, bool) {
+	if msgID <= 0 {
+		return cachedFileRef{}, false
+	}
+	m.fileRefMu.RLock()
+	ref, ok := m.fileRefs[msgID]
+	m.fileRefMu.RUnlock()
+	if !ok || time.Since(ref.FetchedAt) > fileRefCacheTTL {
+		return cachedFileRef{}, false
+	}
+	return ref, true
+}
+
+// CacheFileReference stores a fresh document file_reference in memory.
+func (m *ClientManager) CacheFileReference(msgID int, docID, accessHash int64, fileRef []byte) {
+	if msgID <= 0 || len(fileRef) == 0 {
+		return
+	}
+	cp := make([]byte, len(fileRef))
+	copy(cp, fileRef)
+
+	m.fileRefMu.Lock()
+	if m.fileRefs == nil {
+		m.fileRefs = make(map[int]cachedFileRef)
+	}
+	// Cap cache size to prevent unbounded memory growth
+	if len(m.fileRefs) > 4096 {
+		m.fileRefs = make(map[int]cachedFileRef)
+	}
+	m.fileRefs[msgID] = cachedFileRef{
+		DocID:         docID,
+		AccessHash:    accessHash,
+		FileReference: cp,
+		FetchedAt:     time.Now(),
+	}
+	m.fileRefMu.Unlock()
+}
+
+// InvalidateFileReference removes a cached file_reference entry.
+func (m *ClientManager) InvalidateFileReference(msgID int) {
+	if msgID <= 0 {
+		return
+	}
+	m.fileRefMu.Lock()
+	delete(m.fileRefs, msgID)
+	m.fileRefMu.Unlock()
+}
+
+// RefreshFileReference refetches a message from the Storage Channel via channels.getMessages
+// to obtain a fresh, non-expired Telegram FileReference (and updated document ID/access hash).
+func (m *ClientManager) RefreshFileReference(ctx context.Context, msgID int) (int64, int64, []byte, error) {
+	if msgID <= 0 {
+		return 0, 0, nil, fmt.Errorf("invalid telegram message id %d", msgID)
+	}
+
+	channelID, accessHash, err := m.StorageChannel()
+	if err != nil {
+		if ensureErr := m.EnsureStorageChannel(ctx); ensureErr != nil {
+			return 0, 0, nil, fmt.Errorf("ensure storage channel: %w", ensureErr)
+		}
+		channelID, accessHash, err = m.StorageChannel()
+		if err != nil {
+			return 0, 0, nil, err
+		}
+	}
+
+	rpcCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	res, err := m.API().ChannelsGetMessages(rpcCtx, &tg.ChannelsGetMessagesRequest{
+		Channel: &tg.InputChannel{
+			ChannelID:  channelID,
+			AccessHash: accessHash,
+		},
+		ID: []tg.InputMessageClass{&tg.InputMessageID{ID: msgID}},
+	})
+	if err != nil {
+		return 0, 0, nil, fmt.Errorf("channels.getMessages(%d): %w", msgID, err)
+	}
+	m.TouchActivity()
+
+	var messages []tg.MessageClass
+	switch r := res.(type) {
+	case *tg.MessagesChannelMessages:
+		messages = r.Messages
+	case *tg.MessagesMessages:
+		messages = r.Messages
+	case *tg.MessagesMessagesSlice:
+		messages = r.Messages
+	}
+
+	for _, msgClass := range messages {
+		msg, ok := msgClass.(*tg.Message)
+		if !ok || msg.ID != msgID {
+			continue
+		}
+		if media, ok := msg.Media.(*tg.MessageMediaDocument); ok {
+			if doc, ok := media.Document.(*tg.Document); ok {
+				m.CacheFileReference(msgID, doc.ID, doc.AccessHash, doc.FileReference)
+				return doc.ID, doc.AccessHash, doc.FileReference, nil
 			}
 		}
 	}
 
-	return fn(ctx)
+	return 0, 0, nil, fmt.Errorf("telegram message %d not found or contains no document", msgID)
 }
 
 // SetStorageChannel caches the active storage channel credentials.

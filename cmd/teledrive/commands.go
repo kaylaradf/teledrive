@@ -601,7 +601,8 @@ func runDownload(cfg *app.Config, args []string) {
 
 	ctx := context.Background()
 	err = mgr.Run(ctx, func(runCtx context.Context) error {
-		return mgr.DownloadFull(runCtx, docID, docHash, destWriter)
+		_ = mgr.EnsureStorageChannel(runCtx)
+		return mgr.DownloadFileFull(runCtx, fileRecord.TelegramMessageID, docID, docHash, destWriter, nil)
 	})
 
 	if err != nil {

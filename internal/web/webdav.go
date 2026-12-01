@@ -383,16 +383,15 @@ func (r *vfsFileReader) Read(p []byte) (int, error) {
 	docHash, _ := strconv.ParseInt(r.file.TelegramAccessHash, 10, 64)
 
 	var buf bytes.Buffer
-	var dErr error
-
-	if r.file.IsEncrypted == 1 {
-		key, iv := crypto.DeriveFileStreamKeyAndIV(r.fs.server.cfg.SecretKey, r.file.ID)
-		dErr = r.fs.server.tg.DownloadRange(r.ctx, docID, docHash, alignedStart, alignedEnd, &buf, r.fs.server.limiter, func(data []byte, off int64) ([]byte, error) {
-			return crypto.TransformBytes(data, key, iv, off)
-		})
-	} else {
-		dErr = r.fs.server.tg.DownloadRange(r.ctx, docID, docHash, alignedStart, alignedEnd, &buf, r.fs.server.limiter)
-	}
+	dErr := r.fs.server.tg.WithClient(r.ctx, func(runCtx context.Context) error {
+		if r.file.IsEncrypted == 1 {
+			key, iv := crypto.DeriveFileStreamKeyAndIV(r.fs.server.cfg.SecretKey, r.file.ID)
+			return r.fs.server.tg.DownloadFileRange(runCtx, r.file.TelegramMessageID, docID, docHash, alignedStart, alignedEnd, &buf, r.fs.server.limiter, func(data []byte, off int64) ([]byte, error) {
+				return crypto.TransformBytes(data, key, iv, off)
+			})
+		}
+		return r.fs.server.tg.DownloadFileRange(runCtx, r.file.TelegramMessageID, docID, docHash, alignedStart, alignedEnd, &buf, r.fs.server.limiter)
+	})
 
 	if dErr != nil {
 		return 0, dErr
