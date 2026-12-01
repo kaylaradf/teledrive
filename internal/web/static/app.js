@@ -12,7 +12,6 @@ let allFoldersCache = [];
 let currentView = localStorage.getItem("teledrive_view") || "grid";
 let currentSort = { field: "name", order: "asc" };
 let currentTab = "drive";
-let currentStatusFilter = "all"; // "all" | "pending" | "done"
 let searchDebounceTimer = null;
 let activeSearchQuery = "";
 let selectedItems = new Map(); // "type:id" -> { id, type, name, item }
@@ -263,7 +262,10 @@ async function loadStorageStats() {
         const trashBadge = document.getElementById("trash-count-badge");
 
         if (title) title.innerText = `${formatSize(st.total_bytes || 0)} used`;
-        if (meta) meta.innerText = `${st.total_files || 0} files · ${st.pending_count || 0} pending · ${st.done_count || 0} done`;
+        if (meta) {
+            const count = st.total_files || 0;
+            meta.innerText = `${count} file${count === 1 ? "" : "s"}`;
+        }
         if (trashBadge) {
             const tc = st.trash_count || 0;
             trashBadge.innerText = tc;
@@ -278,10 +280,9 @@ async function loadDriveContent() {
     if (loader) loader.style.display = "block";
 
     try {
-        if (activeSearchQuery || currentStatusFilter !== "all") {
+        if (activeSearchQuery) {
             const params = new URLSearchParams();
-            if (activeSearchQuery) params.set("search", activeSearchQuery);
-            if (currentStatusFilter !== "all") params.set("status", currentStatusFilter);
+            params.set("search", activeSearchQuery);
             const res = await fetch(`/api/files?${params.toString()}`);
             if (!res.ok) throw new Error("Failed to fetch files");
             cachedFolders = [];
@@ -290,10 +291,7 @@ async function loadDriveContent() {
             const banner = document.getElementById("search-banner");
             const bannerText = document.getElementById("search-banner-text");
             if (banner && bannerText) {
-                const filterParts = [];
-                if (activeSearchQuery) filterParts.push(`matching "${activeSearchQuery}"`);
-                if (currentStatusFilter !== "all") filterParts.push(`status: ${currentStatusFilter}`);
-                bannerText.innerText = `Showing ${cachedFiles.length} file${cachedFiles.length === 1 ? "" : "s"} (${filterParts.join(", ")})`;
+                bannerText.innerText = `Showing ${cachedFiles.length} file${cachedFiles.length === 1 ? "" : "s"} matching "${activeSearchQuery}"`;
                 banner.style.display = "flex";
             }
         } else {
@@ -318,17 +316,6 @@ async function loadDriveContent() {
     } finally {
         if (loader) loader.style.display = "none";
     }
-}
-
-// --- Status Filter Chips ---
-function setStatusFilter(status) {
-    currentStatusFilter = status;
-    ["all", "pending", "done"].forEach(s => {
-        const chip = document.getElementById(`chip-status-${s}`);
-        if (chip) chip.classList.toggle("active", s === status);
-    });
-    deselectAll();
-    loadDriveContent();
 }
 
 // --- Breadcrumbs ---
@@ -383,13 +370,6 @@ function navigateTo(folderId, folderName) {
         currentFolderId = folderId;
     }
     if (activeSearchQuery) clearSearch(false);
-    if (currentStatusFilter !== "all") {
-        currentStatusFilter = "all";
-        ["all", "pending", "done"].forEach(s => {
-            const chip = document.getElementById(`chip-status-${s}`);
-            if (chip) chip.classList.toggle("active", s === "all");
-        });
-    }
     updateUrlHash();
     loadDriveContent();
 }
@@ -466,6 +446,14 @@ function renderActiveView() {
     const emptyState = document.getElementById("empty-drive-state");
     const gridContainer = document.getElementById("grid-view-container");
     const listContainer = document.getElementById("list-view-container");
+    const itemCountEl = document.getElementById("drive-item-count");
+
+    if (itemCountEl) {
+        const parts = [];
+        if (folders.length > 0) parts.push(`${folders.length} folder${folders.length === 1 ? "" : "s"}`);
+        if (files.length > 0) parts.push(`${files.length} file${files.length === 1 ? "" : "s"}`);
+        itemCountEl.innerText = parts.join(" · ");
+    }
 
     if (folders.length === 0 && files.length === 0) {
         if (gridContainer) gridContainer.style.display = "none";
@@ -548,7 +536,6 @@ function renderFilesGrid(files) {
     grid.innerHTML = files.map(f => {
         const ft = getFileCategory(f.mime_type, f.name);
         const checked = isSelected("file", f.id);
-        const status = f.status === "done" ? "done" : "pending";
         const ext = getFileExt(f.name);
         const fallbackThumb = `<span class="cat-${ft.category}">${getIcon(ft.icon, "icon-xl")}</span>${ext ? `<span class="file-ext-pill">${escapeHtml(ext)}</span>` : ""}`;
         const canInlineThumb = ft.category === "image" && !isHeicFile(f) && (f.size || 0) > 0 && (f.size || 0) <= MAX_INLINE_THUMB_BYTES;
@@ -574,9 +561,7 @@ function renderFilesGrid(files) {
                 <div class="file-card-thumb">${thumbHtml}</div>
                 <div class="file-card-footer">
                     <span class="tabular-nums">${formatSize(f.size)}</span>
-                    <button class="status-pill ${status}" onclick="event.stopPropagation(); toggleFileStatus('${f.id}', '${status}')" title="Click to toggle pending / done">
-                        ${status === "done" ? "Done" : "Pending"}
-                    </button>
+                    <span class="tabular-nums">${formatDate(f.updated_at || f.created_at)}</span>
                 </div>
             </div>
         `;
@@ -612,7 +597,6 @@ function renderTableList(folders, files) {
                         <span class="table-name-text" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</span>
                     </div>
                 </td>
-                <td style="color: var(--text-muted);">&mdash;</td>
                 <td class="hide-mobile" style="color: var(--text-muted);">&mdash;</td>
                 <td class="hide-mobile tabular-nums" style="color: var(--text-muted);">${formatDate(f.updated_at || f.created_at)}</td>
                 <td onclick="event.stopPropagation()">
@@ -629,8 +613,7 @@ function renderTableList(folders, files) {
     files.forEach(f => {
         const ft = getFileCategory(f.mime_type, f.name);
         const checked = isSelected("file", f.id);
-        const status = f.status === "done" ? "done" : "pending";
-        const showPath = (activeSearchQuery || currentStatusFilter !== "all") && f.path && f.path !== f.name;
+        const showPath = activeSearchQuery && f.path && f.path !== f.name;
         html += `
             <tr class="${checked ? "selected" : ""}" data-id="${f.id}" data-type="file"
                 draggable="true"
@@ -650,11 +633,6 @@ function renderTableList(folders, files) {
                             ${showPath ? `<div class="table-path-sub">${escapeHtml(f.path)}</div>` : ""}
                         </div>
                     </div>
-                </td>
-                <td onclick="event.stopPropagation()">
-                    <button class="status-pill ${status}" onclick="toggleFileStatus('${f.id}', '${status}')" title="Click to toggle pending / done">
-                        ${status === "done" ? "Done" : "Pending"}
-                    </button>
                 </td>
                 <td class="hide-mobile tabular-nums" style="color: var(--text-secondary);">${formatSize(f.size)}</td>
                 <td class="hide-mobile tabular-nums" style="color: var(--text-muted);">${formatDate(f.updated_at || f.created_at)}</td>
@@ -808,13 +786,10 @@ function openItemContextMenu(e, type, id, anchorEl = null) {
             <button class="menu-item danger" onclick="closeContextMenu(); confirmDeleteFolder('${id}', '${escapeAttr(item.name)}')">${getIcon("trash-2", "icon-sm")}<span>Move to trash</span></button>
         `;
     } else {
-        const status = item.status === "done" ? "done" : "pending";
-        const nextStatus = status === "done" ? "pending" : "done";
         menu.innerHTML = `
             <button class="menu-item" onclick="closeContextMenu(); openPreviewById('${id}')">${getIcon("eye", "icon-sm")}<span>Preview</span></button>
             <button class="menu-item" onclick="closeContextMenu(); downloadFile('${id}')">${getIcon("download", "icon-sm")}<span>Download</span></button>
             <button class="menu-item" onclick="closeContextMenu(); copyRawUrl('${id}')">${getIcon("link", "icon-sm")}<span>Copy raw URL</span></button>
-            <button class="menu-item" onclick="closeContextMenu(); toggleFileStatus('${id}', '${status}')">${getIcon(nextStatus === "done" ? "check-circle" : "clock", "icon-sm")}<span>Mark as ${nextStatus}</span></button>
             <div class="menu-divider"></div>
             <button class="menu-item" onclick="closeContextMenu(); openShareModal('${id}', '${escapeAttr(item.name)}', 'file')">${getIcon("share-2", "icon-sm")}<span>Share</span></button>
             <button class="menu-item" onclick="closeContextMenu(); openMoveModal('${id}', 'file', '${escapeAttr(item.name)}')">${getIcon("move", "icon-sm")}<span>Move to...</span></button>
@@ -873,7 +848,7 @@ function renderDetailsPanel() {
         bodyEl.innerHTML = `
             <div class="empty-state" style="padding: 40px 12px;">
                 ${getIcon("folder", "icon-xl")}
-                <p>Select a file or folder to inspect its details, direct raw URL, and VPS transfer status.</p>
+                <p>Select a file or folder to inspect its details, direct raw URL, and download command.</p>
             </div>`;
         return;
     }
@@ -911,7 +886,6 @@ function renderDetailsPanel() {
     }
 
     const ft = getFileCategory(item.mime_type, item.name);
-    const status = item.status === "done" ? "done" : "pending";
     const rawUrl = buildRawUrl(item);
     const curlCmd = `curl -C - -O "${rawUrl}"`;
     const canDetailsPreview = ft.category === "image" && !isHeicFile(item) && (item.size || 0) > 0 && (item.size || 0) <= MAX_INLINE_THUMB_BYTES;
@@ -921,12 +895,6 @@ function renderDetailsPanel() {
 
     bodyEl.innerHTML = `
         <div class="details-preview">${previewHtml}</div>
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-            <span class="details-key">VPS Status</span>
-            <button class="status-pill ${status}" onclick="toggleFileStatus('${item.id}', '${status}')" title="Click to toggle">
-                ${status === "done" ? "Done" : "Pending"}
-            </button>
-        </div>
         <div class="details-kv">
             <div class="details-row">
                 <span class="details-key">Direct No-Auth Raw URL</span>
@@ -953,51 +921,6 @@ function renderDetailsPanel() {
             <button class="btn btn-secondary btn-sm" onclick="openShareModal('${item.id}', '${escapeAttr(item.name)}', 'file')">Share</button>
         </div>
     `;
-}
-
-// --- File Status Toggle (Pending <-> Done) ---
-async function toggleFileStatus(fileId, currentStatus) {
-    const nextStatus = currentStatus === "done" ? "pending" : "done";
-    try {
-        const res = await fetch(`/api/files/${encodeURIComponent(fileId)}/status`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ status: nextStatus })
-        });
-        if (!res.ok) throw new Error("Failed to update status");
-        const f = cachedFiles.find(x => x.id === fileId);
-        if (f) f.status = nextStatus;
-        if (selectedItems.has(`file:${fileId}`)) {
-            selectedItems.get(`file:${fileId}`).item.status = nextStatus;
-        }
-        renderActiveView();
-        renderDetailsPanel();
-        loadStorageStats();
-        showToast(`Marked as ${nextStatus}`, "success");
-    } catch (err) {
-        showToast(err.message, "error");
-    }
-}
-
-async function batchSetStatus(status) {
-    const fileIds = Array.from(selectedItems.values()).filter(x => x.type === "file").map(x => x.id);
-    if (fileIds.length === 0) {
-        showToast("Select at least one file to update status", "info");
-        return;
-    }
-    try {
-        await Promise.all(fileIds.map(id =>
-            fetch(`/api/files/${encodeURIComponent(id)}/status`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status })
-            })
-        ));
-        showToast(`Marked ${fileIds.length} file(s) as ${status}`, "success");
-        await loadDriveContent();
-    } catch (err) {
-        showToast("Status update failed: " + err.message, "error");
-    }
 }
 
 function copyRawUrl(fileId) {
@@ -1030,13 +953,6 @@ function clearSearch(reload = true) {
     if (input) input.value = "";
     if (clearBtn) clearBtn.style.display = "none";
     activeSearchQuery = "";
-    if (currentStatusFilter !== "all") {
-        currentStatusFilter = "all";
-        ["all", "pending", "done"].forEach(s => {
-            const chip = document.getElementById(`chip-status-${s}`);
-            if (chip) chip.classList.toggle("active", s === "all");
-        });
-    }
     if (reload) loadDriveContent();
 }
 
@@ -1956,7 +1872,6 @@ async function openPreview(file, forceReload = false) {
     const title = document.getElementById("preview-title");
     const meta = document.getElementById("preview-meta");
     const typeIcon = document.getElementById("preview-type-icon");
-    const statusPill = document.getElementById("preview-status-pill");
     const dlBtn = document.getElementById("preview-download-btn");
     const copyBtn = document.getElementById("preview-copy-raw-btn");
     const shareBtn = document.getElementById("preview-share-btn");
@@ -1969,25 +1884,10 @@ async function openPreview(file, forceReload = false) {
 
     const ft = getFileCategory(file.mime_type, file.name);
     const cat = ft.category;
-    const status = file.status === "done" ? "done" : "pending";
 
     title.innerText = file.name;
     if (meta) meta.innerText = `${formatSize(file.size)} · ${file.mime_type || "application/octet-stream"}`;
     if (typeIcon) typeIcon.innerHTML = `<span class="cat-${cat}">${getIcon(ft.icon, "icon-sm")}</span>`;
-    if (statusPill) {
-        statusPill.style.display = "inline-flex";
-        statusPill.className = `status-pill ${status}`;
-        statusPill.innerText = status === "done" ? "Done" : "Pending";
-        statusPill.onclick = async () => {
-            await toggleFileStatus(file.id, file.status === "done" ? "done" : "pending");
-            const updated = cachedFiles.find(x => x.id === file.id);
-            if (updated) {
-                file.status = updated.status;
-                statusPill.className = `status-pill ${updated.status}`;
-                statusPill.innerText = updated.status === "done" ? "Done" : "Pending";
-            }
-        };
-    }
 
     if (dlBtn) dlBtn.onclick = () => downloadFile(file.id);
     if (copyBtn) copyBtn.onclick = () => copyToClipboard(buildRawUrl(file));
@@ -2244,19 +2144,15 @@ function openApiModal() {
             code: `curl -X POST "${base}/api/v1/files" \\\n  -F "file=@./data.tar.gz" \\\n  -F "path=vps1/data.tar.gz"`
         },
         {
-            title: "3. List pending files (search + filter)",
-            code: `curl "${base}/api/v1/files?status=pending&q=vps1"`
+            title: "3. List or search files",
+            code: `curl "${base}/api/v1/files?q=vps1"`
         },
         {
             title: "4. Resumable download by virtual path (HTTP 206 Range)",
             code: `curl -C - -O "${base}/raw/vps1/backup.tar.gz"`
         },
         {
-            title: "5. Mark file status done / pending",
-            code: `curl -X PATCH "${base}/api/v1/files/<FILE_ID>/status" \\\n  -H "Content-Type: application/json" \\\n  -d '{"status":"done"}'`
-        },
-        {
-            title: "6. Delete file (soft-delete or ?permanent=true)",
+            title: "5. Delete file (soft-delete or ?permanent=true)",
             code: `curl -X DELETE "${base}/raw/vps1/backup.tar.gz?permanent=true"`
         }
     ];

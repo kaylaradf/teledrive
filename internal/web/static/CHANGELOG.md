@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.7.4] - 2026-12-01
+
+### Changed
+- **Cleaner Pure Cloud-Storage UI**:
+  - Removed `Pending` / `Done` status filter chips, table status column, grid card status pills, Lightbox status pill, Details status row, and context-menu status actions for a cleaner Google Drive-style experience.
+  - Replaced grid card status pills with last-modified dates and added a clean folder/file count in the workspace subbar.
+  - Automatically versioned `/static/style.css` and `/static/app.js` URLs (`?v={{.Version}}`) so browsers always load fresh assets immediately after updates.
+
 ## [1.7.3] - 2026-12-01
 
 ### Added

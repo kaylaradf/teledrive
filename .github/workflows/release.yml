@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.7.3). Defaults to latest v* tag.'
+        description: 'Release tag (e.g. v1.7.4). Defaults to latest v* tag.'
         required: false
-        default: 'v1.7.3'
+        default: 'v1.7.4'
 
 permissions:
   contents: write
@@ -34,7 +34,7 @@ jobs:
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             TAG="${INPUT_TAG}"
             if [ -z "$TAG" ]; then
-              TAG="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo v1.7.3)"
+              TAG="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo v1.7.4)"
             fi
           else
             TAG="${GITHUB_REF_NAME}"
