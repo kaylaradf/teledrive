@@ -55,7 +55,7 @@ func (fs *TeleDriveFS) Stat(ctx context.Context, name string) (os.FileInfo, erro
 		}, nil
 	}
 
-	folder, file, err := fs.server.db.ResolvePath(cleaned)
+	folder, file, err := fs.server.getDB().ResolvePath(cleaned)
 	if err != nil {
 		return nil, os.ErrNotExist
 	}
@@ -101,7 +101,7 @@ func (fs *TeleDriveFS) OpenFile(ctx context.Context, name string, flag int, perm
 		}, nil
 	}
 
-	folder, file, err := fs.server.db.ResolvePath(cleaned)
+	folder, file, err := fs.server.getDB().ResolvePath(cleaned)
 
 	// Writing a new file or overwriting
 	if flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE) != 0 {
@@ -109,7 +109,7 @@ func (fs *TeleDriveFS) OpenFile(ctx context.Context, name string, flag int, perm
 		parentPath := path.Dir(cleaned)
 		var parentFolderID *string
 		if parentPath != "/" && parentPath != "." {
-			pFolder, _, pErr := fs.server.db.ResolvePath(parentPath)
+			pFolder, _, pErr := fs.server.getDB().ResolvePath(parentPath)
 			if pErr != nil || pFolder == nil {
 				return nil, os.ErrNotExist
 			}
@@ -169,29 +169,29 @@ func (fs *TeleDriveFS) Mkdir(ctx context.Context, name string, perm os.FileMode)
 
 	var parentFolderID *string
 	if parentPath != "/" && parentPath != "." {
-		parentFolder, _, err := fs.server.db.ResolvePath(parentPath)
+		parentFolder, _, err := fs.server.getDB().ResolvePath(parentPath)
 		if err != nil || parentFolder == nil {
 			return os.ErrNotExist
 		}
 		parentFolderID = &parentFolder.ID
 	}
 
-	_, err := fs.server.db.CreateFolder(baseName, parentFolderID)
+	_, err := fs.server.getDB().CreateFolder(baseName, parentFolderID)
 	return err
 }
 
 func (fs *TeleDriveFS) RemoveAll(ctx context.Context, name string) error {
 	cleaned := path.Clean("/" + name)
-	folder, file, err := fs.server.db.ResolvePath(cleaned)
+	folder, file, err := fs.server.getDB().ResolvePath(cleaned)
 	if err != nil {
 		return os.ErrNotExist
 	}
 
 	if folder != nil {
-		return fs.server.db.SoftDeleteFolder(folder.ID)
+		return fs.server.getDB().SoftDeleteFolder(folder.ID)
 	}
 	if file != nil {
-		return fs.server.db.SoftDeleteFile(file.ID)
+		return fs.server.getDB().SoftDeleteFile(file.ID)
 	}
 
 	return nil
@@ -201,7 +201,7 @@ func (fs *TeleDriveFS) Rename(ctx context.Context, oldName, newName string) erro
 	oldClean := path.Clean("/" + oldName)
 	newClean := path.Clean("/" + newName)
 
-	folder, file, err := fs.server.db.ResolvePath(oldClean)
+	folder, file, err := fs.server.getDB().ResolvePath(oldClean)
 	if err != nil {
 		return os.ErrNotExist
 	}
@@ -211,7 +211,7 @@ func (fs *TeleDriveFS) Rename(ctx context.Context, oldName, newName string) erro
 
 	var newParentID *string
 	if newParentPath != "/" && newParentPath != "." {
-		pFolder, _, pErr := fs.server.db.ResolvePath(newParentPath)
+		pFolder, _, pErr := fs.server.getDB().ResolvePath(newParentPath)
 		if pErr != nil || pFolder == nil {
 			return os.ErrNotExist
 		}
@@ -220,16 +220,16 @@ func (fs *TeleDriveFS) Rename(ctx context.Context, oldName, newName string) erro
 
 	if folder != nil {
 		if folder.Name != newBaseName {
-			_ = fs.server.db.RenameFolder(folder.ID, newBaseName)
+			_ = fs.server.getDB().RenameFolder(folder.ID, newBaseName)
 		}
-		return fs.server.db.MoveFolder(folder.ID, newParentID)
+		return fs.server.getDB().MoveFolder(folder.ID, newParentID)
 	}
 
 	if file != nil {
 		if file.Name != newBaseName {
-			_ = fs.server.db.RenameFile(file.ID, newBaseName)
+			_ = fs.server.getDB().RenameFile(file.ID, newBaseName)
 		}
-		return fs.server.db.MoveFile(file.ID, newParentID)
+		return fs.server.getDB().MoveFile(file.ID, newParentID)
 	}
 
 	return os.ErrNotExist
@@ -253,7 +253,7 @@ func (d *vfsDirFile) Seek(offset int64, whence int) (int64, error) { return 0, o
 func (d *vfsDirFile) Readdir(count int) ([]os.FileInfo, error) {
 	if d.readEntries == nil {
 		var entries []os.FileInfo
-		subfolders, err := d.fs.server.db.ListFolders(d.folderID)
+		subfolders, err := d.fs.server.getDB().ListFolders(d.folderID)
 		if err == nil {
 			for _, sf := range subfolders {
 				entries = append(entries, vfsFileInfo{
@@ -266,7 +266,7 @@ func (d *vfsDirFile) Readdir(count int) ([]os.FileInfo, error) {
 			}
 		}
 
-		files, err := d.fs.server.db.ListFiles(d.folderID)
+		files, err := d.fs.server.getDB().ListFiles(d.folderID)
 		if err == nil {
 			for _, fl := range files {
 				entries = append(entries, vfsFileInfo{
@@ -459,7 +459,7 @@ func (w *vfsFileWriter) Close() error {
 
 	// If telegram client is not active (e.g. during offline testing), record empty mock file
 	if w.fs.server.tg == nil {
-		_, err = w.fs.server.db.CreateFile(w.parentFolderID, w.name, size, "application/octet-stream", 0, "mock_0", "mock_0", "")
+		_, err = w.fs.server.getDB().CreateFile(w.parentFolderID, w.name, size, "application/octet-stream", 0, "mock_0", "mock_0", "")
 		return err
 	}
 
@@ -486,7 +486,7 @@ func (w *vfsFileWriter) Close() error {
 			return uErr
 		}
 
-		_, err = w.fs.server.db.CreateFileWithID(
+		_, err = w.fs.server.getDB().CreateFileWithID(
 			fileUID,
 			w.parentFolderID,
 			w.name,

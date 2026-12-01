@@ -95,3 +95,70 @@ func TestServeTelegramFile_HeadZeroByteAndCacheHit(t *testing.T) {
 		t.Fatalf("expected empty file 200 len=0, got %d len=%q", emptyRec.Code, emptyRec.Header().Get("Content-Length"))
 	}
 }
+
+func TestHealthzAndSignedShareCookieAndZeroByteUpload(t *testing.T) {
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+
+	cfg := &app.Config{AdminPassword: "secret", SecretKey: "0123456789abcdef0123456789abcdef"}
+	srv, err := NewServer(cfg, database, nil)
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	// 1. GET /healthz returns 200 OK with ok=true
+	hRec := httptest.NewRecorder()
+	srv.ServeHTTP(hRec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if hRec.Code != http.StatusOK || !strings.Contains(hRec.Body.String(), `"ok":true`) {
+		t.Fatalf("unexpected /healthz response: %d %s", hRec.Code, hRec.Body.String())
+	}
+
+	// 2. Forged unsigned cookie td_unlocked_<token>=1 must NOT unlock password-protected share
+	f, err := database.CreateFile(nil, "secret.txt", 5, "text/plain", 1, "1", "2", "", 0)
+	if err != nil {
+		t.Fatalf("create file: %v", err)
+	}
+	pwdHash := "$2a$10$abcdefghijklmnopqrstuv" // dummy bcrypt-like non-nil hash
+	share, err := database.CreateShareLink(&f.ID, nil, &pwdHash, nil, nil)
+	if err != nil {
+		t.Fatalf("create share: %v", err)
+	}
+	forgedReq := httptest.NewRequest(http.MethodGet, "/s/"+share.Token+"/download", nil)
+	forgedReq.AddCookie(&http.Cookie{Name: "td_unlocked_" + share.Token, Value: "1"})
+	forgedRec := httptest.NewRecorder()
+	srv.ServeHTTP(forgedRec, forgedReq)
+	if forgedRec.Code != http.StatusForbidden {
+		t.Fatalf("expected forged share cookie to be rejected with 403, got %d", forgedRec.Code)
+	}
+
+	// 3. Zero-byte upload via /api/upload/init + /api/upload/complete
+	loginReq := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("password=secret"))
+	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginRec := httptest.NewRecorder()
+	srv.ServeHTTP(loginRec, loginReq)
+	sessionCookie := loginRec.Result().Cookies()[0]
+
+	initReq := httptest.NewRequest(http.MethodPost, "/api/upload/init", strings.NewReader(`{"name":".gitkeep","size":0,"mime_type":"text/plain"}`))
+	initReq.AddCookie(sessionCookie)
+	initRec := httptest.NewRecorder()
+	srv.ServeHTTP(initRec, initReq)
+	if initRec.Code != http.StatusOK {
+		t.Fatalf("expected 0-byte upload init 200, got %d: %s", initRec.Code, initRec.Body.String())
+	}
+	// Extract session id
+	body := initRec.Body.String()
+	idStart := strings.Index(body, `"id":"`) + 6
+	idEnd := strings.Index(body[idStart:], `"`) + idStart
+	sessID := body[idStart:idEnd]
+
+	compReq := httptest.NewRequest(http.MethodPost, "/api/upload/complete", strings.NewReader(`{"session_id":"`+sessID+`"}`))
+	compReq.AddCookie(sessionCookie)
+	compRec := httptest.NewRecorder()
+	srv.ServeHTTP(compRec, compReq)
+	if compRec.Code != http.StatusCreated {
+		t.Fatalf("expected 0-byte upload complete 201, got %d: %s", compRec.Code, compRec.Body.String())
+	}
+}

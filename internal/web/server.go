@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -47,6 +48,17 @@ func (s *Server) getDB() *db.DB {
 	return s.db
 }
 
+func isHTTPSRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+	return strings.EqualFold(proto, "https")
+}
+
 func NewServer(cfg *app.Config, database *db.DB, tgManager *telegram.ClientManager) (*Server, error) {
 	tmpl, err := template.ParseFS(contentFS, "templates/*.html")
 	if err != nil {
@@ -69,6 +81,9 @@ func NewServer(cfg *app.Config, database *db.DB, tgManager *telegram.ClientManag
 }
 
 func (s *Server) routes() {
+	// Lightweight health check for Cloudflare Tunnel / Uptime Kuma / systemd
+	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+
 	// Embedded static assets
 	staticFS, _ := fs.Sub(contentFS, "static")
 	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
@@ -235,6 +250,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 			Value:    token,
 			Path:     "/",
 			HttpOnly: true,
+			Secure:   isHTTPSRequest(r),
 			SameSite: http.SameSiteLaxMode,
 			MaxAge:   86400 * 30, // 30 days
 		})
@@ -253,9 +269,41 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		MaxAge:   -1,
 	})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	dbOK := true
+	if database := s.getDB(); database == nil {
+		dbOK = false
+	} else if err := database.PingContext(r.Context()); err != nil {
+		dbOK = false
+	}
+
+	tgState := "unconfigured"
+	if s.tg != nil {
+		if info, err := s.tg.GetAccountInfo(r.Context()); err == nil && info != nil {
+			tgState = info.State
+		} else {
+			tgState = "disconnected"
+		}
+	}
+
+	status := http.StatusOK
+	if !dbOK {
+		status = http.StatusServiceUnavailable
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":       dbOK,
+		"version":  app.Version,
+		"db":       dbOK,
+		"telegram": tgState,
+	})
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+	"teledrive/internal/crypto"
 )
 
 func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +60,7 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		expiresAt = &exp
 	}
 
-	share, err := s.db.CreateShareLink(body.FileID, body.FolderID, pwdHash, expiresAt, nil)
+	share, err := s.getDB().CreateShareLink(body.FileID, body.FolderID, pwdHash, expiresAt, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -73,8 +74,9 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleShareLanding(w http.ResponseWriter, r *http.Request) {
+	database := s.getDB()
 	token := r.PathValue("token")
-	share, err := s.db.GetShareLink(token)
+	share, err := database.GetShareLink(token)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -88,7 +90,7 @@ func (s *Server) handleShareLanding(w http.ResponseWriter, r *http.Request) {
 	needPassword := share.PasswordHash != nil && !s.isTokenUnlocked(r, token)
 
 	if share.FolderID != nil {
-		folder, err := s.db.GetFolder(*share.FolderID)
+		folder, err := database.GetFolder(*share.FolderID)
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -111,33 +113,36 @@ func (s *Server) handleShareLanding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	file, err := s.db.GetFile(*share.FileID)
+	file, err := database.GetFile(*share.FileID)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 
+	streamMime := detectStreamMime(file.MimeType, file.Name)
+	lowName := strings.ToLower(file.Name)
 	data := map[string]any{
 		"Token":         token,
 		"IsFolder":      false,
 		"FileName":      file.Name,
 		"FileSize":      file.Size,
 		"FormattedSize": formatBytes(file.Size),
-		"MimeType":      file.MimeType,
+		"MimeType":      streamMime,
 		"NeedPassword":  needPassword,
-		"IsVideo":       strings.HasPrefix(file.MimeType, "video/"),
-		"IsAudio":       strings.HasPrefix(file.MimeType, "audio/"),
-		"IsImage":       strings.HasPrefix(file.MimeType, "image/"),
-		"IsPDF":         file.MimeType == "application/pdf",
-		"IsText":        strings.HasPrefix(file.MimeType, "text/") || strings.HasSuffix(file.Name, ".json") || strings.HasSuffix(file.Name, ".md") || strings.HasSuffix(file.Name, ".txt"),
+		"IsVideo":       strings.HasPrefix(streamMime, "video/"),
+		"IsAudio":       strings.HasPrefix(streamMime, "audio/"),
+		"IsImage":       strings.HasPrefix(streamMime, "image/"),
+		"IsPDF":         streamMime == "application/pdf",
+		"IsText":        strings.HasPrefix(streamMime, "text/") || strings.HasSuffix(lowName, ".json") || strings.HasSuffix(lowName, ".md") || strings.HasSuffix(lowName, ".txt") || strings.HasSuffix(lowName, ".log") || strings.HasSuffix(lowName, ".yaml") || strings.HasSuffix(lowName, ".yml"),
 	}
 
 	_ = s.templates.ExecuteTemplate(w, "share.html", data)
 }
 
 func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
+	database := s.getDB()
 	token := r.PathValue("token")
-	share, err := s.db.GetShareLink(token)
+	share, err := database.GetShareLink(token)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -148,11 +153,11 @@ func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 		if err := bcrypt.CompareHashAndPassword([]byte(*share.PasswordHash), []byte(pwd)); err != nil {
 			targetName := "Item"
 			if share.FileID != nil {
-				if file, err := s.db.GetFile(*share.FileID); err == nil {
+				if file, err := database.GetFile(*share.FileID); err == nil {
 					targetName = file.Name
 				}
 			} else if share.FolderID != nil {
-				if folder, err := s.db.GetFolder(*share.FolderID); err == nil {
+				if folder, err := database.GetFolder(*share.FolderID); err == nil {
 					targetName = folder.Name
 				}
 			}
@@ -167,13 +172,14 @@ func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	s.setTokenUnlocked(w, token)
+	s.setTokenUnlocked(w, r, token)
 	http.Redirect(w, r, fmt.Sprintf("/s/%s", token), http.StatusSeeOther)
 }
 
 func (s *Server) handleShareStream(w http.ResponseWriter, r *http.Request) {
+	database := s.getDB()
 	token := r.PathValue("token")
-	share, err := s.db.GetShareLink(token)
+	share, err := database.GetShareLink(token)
 	if err != nil || share.FileID == nil {
 		http.NotFound(w, r)
 		return
@@ -189,7 +195,7 @@ func (s *Server) handleShareStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	file, err := s.db.GetFile(*share.FileID)
+	file, err := database.GetFile(*share.FileID)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -199,8 +205,9 @@ func (s *Server) handleShareStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleShareDownload(w http.ResponseWriter, r *http.Request) {
+	database := s.getDB()
 	token := r.PathValue("token")
-	share, err := s.db.GetShareLink(token)
+	share, err := database.GetShareLink(token)
 	if err != nil || share.FileID == nil {
 		http.NotFound(w, r)
 		return
@@ -216,19 +223,20 @@ func (s *Server) handleShareDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	file, err := s.db.GetFile(*share.FileID)
+	file, err := database.GetFile(*share.FileID)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 
-	_ = s.db.IncrementShareDownload(token)
+	_ = database.IncrementShareDownload(token)
 	s.serveFileDownload(w, r, file)
 }
 
 func (s *Server) handleShareFolderContents(w http.ResponseWriter, r *http.Request) {
+	database := s.getDB()
 	token := r.PathValue("token")
-	share, err := s.db.GetShareLink(token)
+	share, err := database.GetShareLink(token)
 	if err != nil || share.FolderID == nil {
 		http.NotFound(w, r)
 		return
@@ -249,7 +257,7 @@ func (s *Server) handleShareFolderContents(w http.ResponseWriter, r *http.Reques
 
 	reqFolderID := r.URL.Query().Get("folder_id")
 	if reqFolderID != "" && reqFolderID != rootFolderID {
-		isDescendant, err := s.db.IsFolderInFolderHierarchy(reqFolderID, rootFolderID)
+		isDescendant, err := database.IsFolderInFolderHierarchy(reqFolderID, rootFolderID)
 		if err != nil || !isDescendant {
 			http.Error(w, "Access denied outside shared folder", http.StatusForbidden)
 			return
@@ -257,13 +265,13 @@ func (s *Server) handleShareFolderContents(w http.ResponseWriter, r *http.Reques
 		targetFolderID = reqFolderID
 	}
 
-	folders, err := s.db.ListFolders(&targetFolderID)
+	folders, err := database.ListFolders(&targetFolderID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	files, err := s.db.ListFiles(&targetFolderID)
+	files, err := database.ListFiles(&targetFolderID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -277,7 +285,7 @@ func (s *Server) handleShareFolderContents(w http.ResponseWriter, r *http.Reques
 	var breadcrumbs []crumb
 	currID := &targetFolderID
 	for currID != nil {
-		f, err := s.db.GetFolder(*currID)
+		f, err := database.GetFolder(*currID)
 		if err != nil {
 			break
 		}
@@ -299,9 +307,10 @@ func (s *Server) handleShareFolderContents(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleShareFolderFileStream(w http.ResponseWriter, r *http.Request) {
+	database := s.getDB()
 	token := r.PathValue("token")
 	fileID := r.PathValue("id")
-	share, err := s.db.GetShareLink(token)
+	share, err := database.GetShareLink(token)
 	if err != nil || share.FolderID == nil {
 		http.NotFound(w, r)
 		return
@@ -317,13 +326,13 @@ func (s *Server) handleShareFolderFileStream(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	valid, err := s.db.IsFileInFolderHierarchy(fileID, *share.FolderID)
+	valid, err := database.IsFileInFolderHierarchy(fileID, *share.FolderID)
 	if err != nil || !valid {
 		http.Error(w, "File not in shared folder", http.StatusForbidden)
 		return
 	}
 
-	file, err := s.db.GetFile(fileID)
+	file, err := database.GetFile(fileID)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -333,9 +342,10 @@ func (s *Server) handleShareFolderFileStream(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleShareFolderFileDownload(w http.ResponseWriter, r *http.Request) {
+	database := s.getDB()
 	token := r.PathValue("token")
 	fileID := r.PathValue("id")
-	share, err := s.db.GetShareLink(token)
+	share, err := database.GetShareLink(token)
 	if err != nil || share.FolderID == nil {
 		http.NotFound(w, r)
 		return
@@ -351,33 +361,39 @@ func (s *Server) handleShareFolderFileDownload(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	valid, err := s.db.IsFileInFolderHierarchy(fileID, *share.FolderID)
+	valid, err := database.IsFileInFolderHierarchy(fileID, *share.FolderID)
 	if err != nil || !valid {
 		http.Error(w, "File not in shared folder", http.StatusForbidden)
 		return
 	}
 
-	file, err := s.db.GetFile(fileID)
+	file, err := database.GetFile(fileID)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 
-	_ = s.db.IncrementShareDownload(token)
+	_ = database.IncrementShareDownload(token)
 	s.serveFileDownload(w, r, file)
 }
 
 func (s *Server) isTokenUnlocked(r *http.Request, token string) bool {
 	cookie, err := r.Cookie(fmt.Sprintf("td_unlocked_%s", token))
-	return err == nil && cookie.Value == "1"
+	if err != nil || cookie.Value == "" {
+		return false
+	}
+	return crypto.ValidateSessionToken(cookie.Value, s.cfg.SecretKey+":share:"+token)
 }
 
-func (s *Server) setTokenUnlocked(w http.ResponseWriter, token string) {
+func (s *Server) setTokenUnlocked(w http.ResponseWriter, r *http.Request, token string) {
+	signed := crypto.GenerateSessionToken(s.cfg.SecretKey+":share:"+token, 24*time.Hour)
 	http.SetCookie(w, &http.Cookie{
 		Name:     fmt.Sprintf("td_unlocked_%s", token),
-		Value:    "1",
+		Value:    signed,
 		Path:     fmt.Sprintf("/s/%s", token),
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
+		SameSite: http.SameSiteLaxMode,
 		MaxAge:   86400, // 24 hours
 	})
 }
@@ -396,7 +412,7 @@ func formatBytes(b int64) string {
 }
 
 func (s *Server) handleListShares(w http.ResponseWriter, r *http.Request) {
-	shares, err := s.db.ListShareLinks()
+	shares, err := s.getDB().ListShareLinks()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -411,7 +427,7 @@ func (s *Server) handleDeleteShare(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing share id", http.StatusBadRequest)
 		return
 	}
-	if err := s.db.DeleteShareLink(id); err != nil {
+	if err := s.getDB().DeleteShareLink(id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

@@ -324,5 +324,41 @@ func TestDB_LegacySchemaMigration(t *testing.T) {
 	}
 }
 
+func TestDB_HardDeleteFolderWithFilesAndNullSha256(t *testing.T) {
+	database, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer database.Close()
+
+	parent, err := database.CreateFolder("Parent", nil)
+	if err != nil {
+		t.Fatalf("CreateFolder parent failed: %v", err)
+	}
+	child, err := database.CreateFolder("Child", &parent.ID)
+	if err != nil {
+		t.Fatalf("CreateFolder child failed: %v", err)
+	}
+	// Insert a file with NULL sha256 to verify COALESCE handling
+	_, err = database.Exec(`
+		INSERT INTO files (id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256)
+		VALUES ('nullsha-1', ?, 'nested.bin', 128, 'application/octet-stream', 77, '1', '2', NULL)
+	`, child.ID)
+	if err != nil {
+		t.Fatalf("insert null sha256 failed: %v", err)
+	}
+
+	deletedFiles, err := database.HardDeleteFolderWithFiles(parent.ID)
+	if err != nil {
+		t.Fatalf("HardDeleteFolderWithFiles failed: %v", err)
+	}
+	if len(deletedFiles) != 1 || deletedFiles[0].ID != "nullsha-1" || deletedFiles[0].TelegramMessageID != 77 {
+		t.Fatalf("expected 1 deleted child file (msg 77), got %+v", deletedFiles)
+	}
+	if _, err := database.GetFile("nullsha-1"); err == nil {
+		t.Fatalf("expected nested file to be permanently deleted, not orphaned")
+	}
+}
+
 
 

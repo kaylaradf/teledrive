@@ -461,9 +461,12 @@ func (s *Server) handleBatchTrash(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid payload", http.StatusBadRequest)
 		return
 	}
-	if err := s.db.BatchTrash(body.FileIDs, body.FolderIDs); err != nil {
+	if err := s.getDB().BatchTrash(body.FileIDs, body.FolderIDs); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	for _, id := range body.FileIDs {
+		s.cache.Delete(id)
 	}
 	w.WriteHeader(http.StatusOK)
 }
@@ -478,7 +481,7 @@ func (s *Server) handleBatchMove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid payload", http.StatusBadRequest)
 		return
 	}
-	if err := s.db.BatchMove(body.FileIDs, body.FolderIDs, body.TargetFolderID); err != nil {
+	if err := s.getDB().BatchMove(body.FileIDs, body.FolderIDs, body.TargetFolderID); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

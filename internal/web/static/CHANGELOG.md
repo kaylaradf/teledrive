@@ -6,6 +6,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.7.3] - 2026-12-01
+
+### Added
+- **Health Check Endpoint (`GET /healthz`)**: Lightweight unauthenticated health endpoint reporting SQLite DB readiness, version, and Telegram MTProto state for Cloudflare Tunnel, systemd, and Uptime Kuma monitoring.
+
+### Fixed
+- **Self-Update Restart Port Drift under `systemd` / Unix**:
+  - Updated `RestartServer` to exit cleanly under `systemd` (`INVOCATION_ID`) so `systemd` restarts the updated binary on the exact same port (`8080`), and to use `syscall.Exec` on standalone Unix instead of spawning a second overlapping process that jumped to port `8081`.
+  - Added 5-minute timeout and `User-Agent` header to update archive downloads.
+- **Snapshot Hot-Restore Safety & Streaming**:
+  - Downloaded snapshot `.db.gz` to a temporary file *before* locking and closing SQLite in `handleRestoreSnapshot`, eliminating DB-closed errors during restore.
+  - Wrapped `handleDownloadSnapshot` with `lazyStreamWriter` + `Flush()` to prevent Cloudflare 502 on download errors.
+- **Recursive Permanent Folder Delete & Stale Session Pruning**:
+  - Permanently deleting a folder in Virtual Trash (`HardDeleteFolderWithFiles`) now deletes all nested child files, evicts their cache entries, and removes their Telegram storage messages instead of orphaning them.
+  - Automatically prunes abandoned `upload_sessions` older than 24 hours on startup and daily.
+- **Password-Protected Share Security & Share Preview**:
+  - Upgraded share unlock cookies from unsigned `=1` to HMAC-SHA256 signed tokens with `SameSite=Lax` and automatic `Secure` flag behind HTTPS/Cloudflare (same `Secure` flag added for admin login cookie).
+  - Fixed shared `.mov`/media previews by using `detectStreamMime` and direct `<video src>`/`<audio src>` elements in `share.html`.
+- **Database, Upload & Frontend Edge Cases**:
+  - Added `COALESCE(sha256, '')` and `COALESCE(is_encrypted, 0)` in `fileSelectCols` to prevent NULL scan failures on legacy rows; unified thread-safe `getDB()` reads across trash, share, batch, and WebDAV handlers.
+  - Enabled 0-byte file uploads (e.g., `.gitkeep`, empty `.txt`) in Web UI.
+  - Added HTTP `ReadHeaderTimeout: 30s` and `IdleTimeout: 120s` (keeping unlimited streaming reads/writes).
+  - Fixed Lightbox race condition (`previewRequestSeq`) when flipping rapidly with `←`/`→`, fixed `escapeAttr` for filenames/folders containing apostrophes (`'`), fixed VPS API Snippet #5 Copy button, and added clipboard fallback for non-HTTPS LAN origins.
+
 ## [1.7.2] - 2026-12-01
 
 ### Fixed

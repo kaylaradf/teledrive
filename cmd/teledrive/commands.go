@@ -228,7 +228,9 @@ func runServer(cfg *app.Config) {
 	srv.StartPeriodicTrashPurge(ctx)
 
 	httpServer := &http.Server{
-		Handler: srv,
+		Handler:           srv,
+		ReadHeaderTimeout: 30 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	// Graceful shutdown handling

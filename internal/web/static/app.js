@@ -1329,7 +1329,7 @@ async function processNextUpload() {
         if (!initRes.ok) throw new Error(await initRes.text() || "Upload init failed");
         const session = await initRes.json();
         const chunkSize = session.chunk_size || 5 * 1024 * 1024;
-        const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
+        const totalChunks = file.size > 0 ? Math.ceil(file.size / chunkSize) : 0;
 
         for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
             if (signal.aborted) throw new Error("Canceled");
@@ -1907,26 +1907,35 @@ function revokePreviewBlob() {
     }
 }
 
-async function renderHeicImage(streamUrl, file, container) {
+let previewRequestSeq = 0;
+
+async function renderHeicImage(streamUrl, file, container, reqId) {
+    if (reqId !== previewRequestSeq) return;
     container.innerHTML = `<div style="color: #9aa0a6; font-size: 13.5px;">Decoding HEIC image...</div>`;
     try {
         const res = await fetch(streamUrl);
+        if (reqId !== previewRequestSeq) return;
         if (!res.ok) throw new Error("Failed to fetch HEIC stream");
         const blob = await res.blob();
         const heic2any = await loadHeic2Any();
         const converted = await heic2any({ blob, toType: "image/jpeg", quality: 0.9 });
+        if (reqId !== previewRequestSeq) return;
         const outBlob = Array.isArray(converted) ? converted[0] : converted;
         revokePreviewBlob();
         previewBlobUrl = URL.createObjectURL(outBlob);
         container.innerHTML = `<img id="lightbox-active-img" class="lightbox-img" src="${previewBlobUrl}" alt="${escapeHtml(file.name)}" ondblclick="adjustPreviewZoom(previewZoom > 1 ? -(previewZoom-1) : 0.75)">`;
         applyPreviewZoom();
     } catch (_) {
+        if (reqId !== previewRequestSeq) return;
         container.innerHTML = `
             <div class="lightbox-fallback">
                 ${getIcon("image", "icon-xl")}
                 <h3 style="font-size: 16px; font-weight: 500;">HEIC preview unavailable</h3>
                 <p style="font-size: 13px; color: #9aa0a6;">Your browser does not natively render HEIC and the client decoder could not be loaded.</p>
-                <button class="btn btn-primary btn-sm" onclick="downloadFile('${file.id}')">Download (${formatSize(file.size)})</button>
+                <div style="display: flex; gap: 8px; margin-top: 6px;">
+                    <button class="btn btn-secondary btn-sm" onclick="retryCurrentPreview()">Retry</button>
+                    <button class="btn btn-primary btn-sm" onclick="downloadFile('${file.id}')">Download (${formatSize(file.size)})</button>
+                </div>
             </div>`;
     }
 }
@@ -1938,6 +1947,7 @@ function retryCurrentPreview() {
 }
 
 async function openPreview(file, forceReload = false) {
+    const reqId = ++previewRequestSeq;
     revokePreviewBlob();
     previewZoom = 1;
 
@@ -2001,6 +2011,7 @@ async function openPreview(file, forceReload = false) {
         const vid = container.querySelector("video");
         if (vid) {
             vid.onerror = () => {
+                if (reqId !== previewRequestSeq) return;
                 container.innerHTML = `
                     <div class="lightbox-fallback">
                         ${getIcon("film", "icon-xl")}
@@ -2028,6 +2039,7 @@ async function openPreview(file, forceReload = false) {
         const aud = container.querySelector("audio");
         if (aud) {
             aud.onerror = () => {
+                if (reqId !== previewRequestSeq) return;
                 container.innerHTML = `
                     <div class="lightbox-fallback">
                         ${getIcon("music", "icon-xl")}
@@ -2045,10 +2057,11 @@ async function openPreview(file, forceReload = false) {
             container.innerHTML = `<div style="color: #9aa0a6; font-size: 13.5px;">Loading HEIC image...</div>`;
             const probe = new Image();
             probe.onload = () => {
+                if (reqId !== previewRequestSeq) return;
                 container.innerHTML = `<img id="lightbox-active-img" class="lightbox-img" src="${streamUrl}" alt="${escapeHtml(file.name)}" ondblclick="adjustPreviewZoom(previewZoom > 1 ? -(previewZoom-1) : 0.75)">`;
                 applyPreviewZoom();
             };
-            probe.onerror = () => renderHeicImage(streamUrl, file, container);
+            probe.onerror = () => renderHeicImage(streamUrl, file, container, reqId);
             probe.src = streamUrl;
         } else {
             container.innerHTML = `<div id="lightbox-img-loading" style="color: #9aa0a6; font-size: 13.5px;">Loading image...</div>`;
@@ -2058,11 +2071,13 @@ async function openPreview(file, forceReload = false) {
             img.alt = file.name;
             img.ondblclick = () => adjustPreviewZoom(previewZoom > 1 ? -(previewZoom - 1) : 0.75);
             img.onload = () => {
+                if (reqId !== previewRequestSeq) return;
                 container.innerHTML = "";
                 container.appendChild(img);
                 applyPreviewZoom();
             };
             img.onerror = () => {
+                if (reqId !== previewRequestSeq) return;
                 container.innerHTML = `
                     <div class="lightbox-fallback">
                         ${getIcon("image", "icon-xl")}
@@ -2082,10 +2097,13 @@ async function openPreview(file, forceReload = false) {
         container.innerHTML = `<pre class="lightbox-code-sheet">Loading document...</pre>`;
         try {
             const res = await fetch(streamUrl);
+            if (reqId !== previewRequestSeq) return;
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const text = await res.text();
+            if (reqId !== previewRequestSeq) return;
             container.innerHTML = `<pre class="lightbox-code-sheet">${escapeHtml(text.slice(0, 150000))}</pre>`;
         } catch (err) {
+            if (reqId !== previewRequestSeq) return;
             container.innerHTML = `
                 <div class="lightbox-fallback">
                     ${getIcon("file-text", "icon-xl")}
@@ -2109,6 +2127,7 @@ async function openPreview(file, forceReload = false) {
 }
 
 function closePreview() {
+    previewRequestSeq++;
     revokePreviewBlob();
     const modal = document.getElementById("preview-modal");
     const container = document.getElementById("preview-content");
@@ -2203,13 +2222,19 @@ function closeQrModal() {
 }
 
 // --- Fast No-Auth VPS API Snippets Modal ---
+let apiModalSnippets = [];
+
+function copyApiSnippet(idx) {
+    if (apiModalSnippets[idx]) copyToClipboard(apiModalSnippets[idx].code);
+}
+
 function openApiModal() {
     const modal = document.getElementById("api-modal");
     const body = document.getElementById("api-snippets-body");
     if (!modal || !body) return;
     const base = window.location.origin;
 
-    const snippets = [
+    apiModalSnippets = [
         {
             title: "1. Zero-buffering raw upload (curl -T)",
             code: `curl -T ./backup.tar.gz "${base}/raw/vps1/backup.tar.gz"`
@@ -2236,11 +2261,11 @@ function openApiModal() {
         }
     ];
 
-    body.innerHTML = snippets.map((s) => `
+    body.innerHTML = apiModalSnippets.map((s, idx) => `
         <div class="api-snippet-block">
             <div class="api-snippet-head">
                 <span>${escapeHtml(s.title)}</span>
-                <button class="btn btn-ghost btn-sm" style="padding: 2px 8px; font-size: 11.5px;" onclick="copyToClipboard('${escapeAttr(s.code)}')">Copy</button>
+                <button class="btn btn-ghost btn-sm" style="padding: 2px 8px; font-size: 11.5px;" onclick="copyApiSnippet(${idx})">Copy</button>
             </div>
             <pre class="api-snippet-code">${escapeHtml(s.code)}</pre>
         </div>
@@ -2933,7 +2958,16 @@ function escapeHtml(str) {
 }
 
 function escapeAttr(str) {
-    return escapeHtml(str).replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
+    if (str === null || str === undefined) return "";
+    return String(str)
+        .replace(/\\/g, "\\\\")
+        .replace(/'/g, "\\'")
+        .replace(/\r/g, "")
+        .replace(/\n/g, "\\n")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
 }
 
 function sleep(ms, signal) {
@@ -2949,7 +2983,30 @@ function sleep(ms, signal) {
 }
 
 function copyToClipboard(text) {
-    navigator.clipboard.writeText(text)
-        .then(() => showToast("Copied to clipboard", "success"))
-        .catch(() => showToast("Failed to copy", "error"));
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text)
+            .then(() => showToast("Copied to clipboard", "success"))
+            .catch(() => fallbackCopyText(text));
+        return;
+    }
+    fallbackCopyText(text);
+}
+
+function fallbackCopyText(text) {
+    try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        ta.style.pointerEvents = "none";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        if (ok) showToast("Copied to clipboard", "success");
+        else showToast("Failed to copy", "error");
+    } catch (_) {
+        showToast("Failed to copy", "error");
+    }
 }

@@ -38,7 +38,7 @@ type File struct {
 	DeletedAt          *time.Time `json:"deleted_at,omitempty"`
 }
 
-const fileSelectCols = `id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, sha256, is_encrypted, COALESCE(status, 'pending'), created_at, updated_at, deleted_at`
+const fileSelectCols = `id, folder_id, name, size, mime_type, telegram_message_id, telegram_file_id, telegram_access_hash, COALESCE(sha256, ''), COALESCE(is_encrypted, 0), COALESCE(status, 'pending'), created_at, updated_at, deleted_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -332,6 +332,49 @@ func (d *DB) RestoreFolder(id string) error {
 func (d *DB) HardDeleteFolder(id string) error {
 	_, err := d.Exec("DELETE FROM folders WHERE id = ?", id)
 	return err
+}
+
+// HardDeleteFolderWithFiles recursively collects and deletes all files inside a folder tree
+// before deleting the folder itself, returning the deleted files so Telegram messages can be cleaned up.
+func (d *DB) HardDeleteFolderWithFiles(id string) ([]File, error) {
+	rows, err := d.Query(`
+		WITH RECURSIVE subfolders AS (
+			SELECT id FROM folders WHERE id = ?
+			UNION ALL
+			SELECT f.id FROM folders f JOIN subfolders s ON f.parent_id = s.id
+		)
+		SELECT `+fileSelectCols+` FROM files WHERE folder_id IN (SELECT id FROM subfolders)
+	`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var files []File
+	for rows.Next() {
+		f, scanErr := scanFile(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		files = append(files, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	_, _ = d.Exec(`
+		WITH RECURSIVE subfolders AS (
+			SELECT id FROM folders WHERE id = ?
+			UNION ALL
+			SELECT f.id FROM folders f JOIN subfolders s ON f.parent_id = s.id
+		)
+		DELETE FROM files WHERE folder_id IN (SELECT id FROM subfolders)
+	`, id)
+
+	if _, err := d.Exec("DELETE FROM folders WHERE id = ?", id); err != nil {
+		return files, err
+	}
+	return files, nil
 }
 
 // DeleteFolder defaults to soft-deleting the folder into Virtual Trash.
@@ -761,6 +804,15 @@ func (d *DB) GetUploadSession(id string) (*UploadSession, error) {
 func (d *DB) DeleteUploadSession(id string) error {
 	_, err := d.Exec("DELETE FROM upload_sessions WHERE id = ?", id)
 	return err
+}
+
+// PurgeStaleUploadSessions removes abandoned upload sessions older than cutoff.
+func (d *DB) PurgeStaleUploadSessions(cutoff time.Time) (int64, error) {
+	res, err := d.Exec("DELETE FROM upload_sessions WHERE created_at < ?", cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // CreateShareLink generates a public token for a file or folder.

@@ -32,7 +32,7 @@ func (s *Server) handleGetChangelog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(content) == 0 {
-		content = []byte(fmt.Sprintf("# Changelog\n\nTeleDrive v%s\n\nFor release history, visit: https://github.com/herliansyah/teledrive/releases", app.Version))
+		content = []byte(fmt.Sprintf("# Changelog\n\nTeleDrive v%s\n\nFor release history, visit: https://github.com/kaylaradf/teledrive/releases", app.Version))
 	}
 
 	w.Header().Set("Content-Type", "application/json")

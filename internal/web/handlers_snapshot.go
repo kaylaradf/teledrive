@@ -100,25 +100,35 @@ func (s *Server) handleRestoreSnapshot(w http.ResponseWriter, r *http.Request) {
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
 
-	s.dbMu.Lock()
-	defer s.dbMu.Unlock()
-
-	// Drain and close active SQLite handles
-	if s.db != nil {
-		_ = s.db.Close()
-	}
+	// Step 1: Download snapshot archive to temp file while current SQLite DB is still open
+	// (avoids closing DB while MTProto session storage / channel lookup may still read it).
+	tempGz := filepath.Join(os.TempDir(), fmt.Sprintf("teledrive-restore-%d-%d.db.gz", msgID, os.Getpid()))
+	defer os.Remove(tempGz)
 
 	err = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
 		if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
 			return err
 		}
-		return s.tg.RestoreSnapshotByID(runCtx, msgID, s.cfg.DBPath)
+		return s.tg.DownloadSnapshotToFile(runCtx, msgID, tempGz)
 	})
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to download snapshot: %v", err), http.StatusBadGateway)
+		return
+	}
 
-	// Reopen database connection
+	// Step 2: Exclusively lock DB, close handle, decompress snapshot over DBPath, and reopen
+	s.dbMu.Lock()
+	defer s.dbMu.Unlock()
+
+	if s.db != nil {
+		_ = s.db.Close()
+	}
+
+	restoreErr := db.RestoreFromGzip(tempGz, s.cfg.DBPath)
+
 	newDB, openErr := db.Open(s.cfg.DBPath)
 	if openErr != nil {
-		http.Error(w, fmt.Sprintf("Restore succeeded but failed to reopen DB: %v", openErr), http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("Restore finished (err=%v) but failed to reopen DB: %v", restoreErr, openErr), http.StatusInternalServerError)
 		return
 	}
 	s.db = newDB
@@ -126,8 +136,8 @@ func (s *Server) handleRestoreSnapshot(w http.ResponseWriter, r *http.Request) {
 		s.tg.SetDB(newDB)
 	}
 
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to restore snapshot: %v", err), http.StatusInternalServerError)
+	if restoreErr != nil {
+		http.Error(w, fmt.Sprintf("Failed to restore snapshot: %v", restoreErr), http.StatusInternalServerError)
 		return
 	}
 
@@ -151,19 +161,29 @@ func (s *Server) handleDownloadSnapshot(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"teledrive-snapshot-%d.db.gz\"", msgID))
+	flusher, _ := w.(http.Flusher)
+	lw := &lazyStreamWriter{
+		w:       w,
+		flusher: flusher,
+		onFirstWrite: func() {
+			w.Header().Set("Content-Type", "application/gzip")
+			w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="teledrive-snapshot-%d.db.gz"`, msgID))
+			w.WriteHeader(http.StatusOK)
+		},
+	}
 
 	err = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
 		if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
 			return err
 		}
-		return s.tg.DownloadSnapshotByID(runCtx, msgID, w)
+		return s.tg.DownloadSnapshotByID(runCtx, msgID, lw)
 	})
 
-	if err != nil {
-		// If headers were already written, http.Error won't do much, but log error
+	if err != nil && r.Context().Err() == nil {
 		fmt.Printf("Error downloading snapshot %d: %v\n", msgID, err)
+		if !lw.wroteHeaders {
+			http.Error(w, fmt.Sprintf("Failed to download snapshot: %v", err), http.StatusBadGateway)
+		}
 	}
 }
 

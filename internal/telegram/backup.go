@@ -160,57 +160,28 @@ func (m *ClientManager) PruneSnapshots(ctx context.Context, keepCount int) error
 	return err
 }
 
-// RestoreSnapshotByID restores a specific snapshot by its Telegram message ID.
-func (m *ClientManager) RestoreSnapshotByID(ctx context.Context, messageID int, destDBPath string) error {
-	channelID, accessHash, err := m.StorageChannel()
-	if err != nil {
-		return err
-	}
-
-	res, err := m.API().ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
-		Channel: &tg.InputChannel{
-			ChannelID:  channelID,
-			AccessHash: accessHash,
-		},
-		ID: []tg.InputMessageClass{&tg.InputMessageID{ID: messageID}},
-	})
-	if err != nil {
-		return fmt.Errorf("get message %d: %w", messageID, err)
-	}
-
-	var targetDoc *tg.Document
-	switch r := res.(type) {
-	case *tg.MessagesChannelMessages:
-		for _, msgClass := range r.Messages {
-			if msg, ok := msgClass.(*tg.Message); ok && msg.ID == messageID {
-				if media, ok := msg.Media.(*tg.MessageMediaDocument); ok {
-					if doc, ok := media.Document.(*tg.Document); ok {
-						targetDoc = doc
-						break
-					}
-				}
-			}
-		}
-	}
-
-	if targetDoc == nil {
-		return fmt.Errorf("snapshot with message id %d not found", messageID)
-	}
-	m.CacheFileReference(messageID, targetDoc.ID, targetDoc.AccessHash, targetDoc.FileReference)
-
-	tempGz := filepath.Join(os.TempDir(), fmt.Sprintf("restored-%d.db.gz", messageID))
-	defer os.Remove(tempGz)
-
-	out, err := os.Create(tempGz)
+// DownloadSnapshotToFile downloads a snapshot's gzip archive to destGzPath without touching local SQLite.
+func (m *ClientManager) DownloadSnapshotToFile(ctx context.Context, messageID int, destGzPath string) error {
+	out, err := os.Create(destGzPath)
 	if err != nil {
 		return fmt.Errorf("create temp download: %w", err)
 	}
-	defer out.Close()
-
-	if err := m.DownloadFileFull(ctx, messageID, targetDoc.ID, targetDoc.AccessHash, out, nil); err != nil {
+	if err := m.DownloadSnapshotByID(ctx, messageID, out); err != nil {
+		_ = out.Close()
+		_ = os.Remove(destGzPath)
 		return fmt.Errorf("download backup snapshot: %w", err)
 	}
-	_ = out.Close()
+	return out.Close()
+}
+
+// RestoreSnapshotByID restores a specific snapshot by its Telegram message ID.
+func (m *ClientManager) RestoreSnapshotByID(ctx context.Context, messageID int, destDBPath string) error {
+	tempGz := filepath.Join(os.TempDir(), fmt.Sprintf("restored-%d-%d.db.gz", messageID, time.Now().UnixNano()))
+	defer os.Remove(tempGz)
+
+	if err := m.DownloadSnapshotToFile(ctx, messageID, tempGz); err != nil {
+		return err
+	}
 
 	return db.RestoreFromGzip(tempGz, destDBPath)
 }

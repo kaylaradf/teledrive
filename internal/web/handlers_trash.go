@@ -10,7 +10,7 @@ import (
 
 // handleListTrash returns all folders and files currently marked as deleted in Virtual Trash.
 func (s *Server) handleListTrash(w http.ResponseWriter, r *http.Request) {
-	folders, files, err := s.db.ListTrash()
+	folders, files, err := s.getDB().ListTrash()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -31,7 +31,7 @@ func (s *Server) handleRestoreFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.db.RestoreFolder(id); err != nil {
+	if err := s.getDB().RestoreFolder(id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -47,7 +47,7 @@ func (s *Server) handleRestoreFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.db.RestoreFile(id); err != nil {
+	if err := s.getDB().RestoreFile(id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -55,7 +55,7 @@ func (s *Server) handleRestoreFile(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// handleHardDeleteFolder permanently deletes a folder and its contents.
+// handleHardDeleteFolder permanently deletes a folder, all descendant files, their cache entries, and Telegram messages.
 func (s *Server) handleHardDeleteFolder(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
@@ -63,9 +63,24 @@ func (s *Server) handleHardDeleteFolder(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := s.db.HardDeleteFolder(id); err != nil {
+	deletedFiles, err := s.getDB().HardDeleteFolderWithFiles(id)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+
+	var msgIDs []int
+	for _, f := range deletedFiles {
+		s.cache.Delete(f.ID)
+		if f.TelegramMessageID > 0 {
+			msgIDs = append(msgIDs, f.TelegramMessageID)
+		}
+	}
+	if s.tg != nil && len(msgIDs) > 0 {
+		_ = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
+			_ = s.tg.EnsureStorageChannel(runCtx)
+			return s.tg.DeleteMessages(runCtx, msgIDs...)
+		})
 	}
 
 	w.WriteHeader(http.StatusNoContent)
@@ -79,7 +94,8 @@ func (s *Server) handleHardDeleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	file, err := s.db.GetFile(id)
+	database := s.getDB()
+	file, err := database.GetFile(id)
 	if err != nil {
 		http.Error(w, "file not found", http.StatusNotFound)
 		return
@@ -93,35 +109,35 @@ func (s *Server) handleHardDeleteFile(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	if err := s.db.HardDeleteFile(id); err != nil {
+	if err := database.HardDeleteFile(id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.cache.Delete(id)
 
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleEmptyTrash permanently removes all trashed items and deletes their Telegram storage messages.
 func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
-	files, err := s.db.EmptyTrash()
+	files, err := s.getDB().EmptyTrash()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	if s.tg != nil && len(files) > 0 {
-		var msgIDs []int
-		for _, f := range files {
-			if f.TelegramMessageID > 0 {
-				msgIDs = append(msgIDs, f.TelegramMessageID)
-			}
+	var msgIDs []int
+	for _, f := range files {
+		s.cache.Delete(f.ID)
+		if f.TelegramMessageID > 0 {
+			msgIDs = append(msgIDs, f.TelegramMessageID)
 		}
-		if len(msgIDs) > 0 {
-			_ = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
-				_ = s.tg.EnsureStorageChannel(runCtx)
-				return s.tg.DeleteMessages(runCtx, msgIDs...)
-			})
-		}
+	}
+	if s.tg != nil && len(msgIDs) > 0 {
+		_ = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
+			_ = s.tg.EnsureStorageChannel(runCtx)
+			return s.tg.DeleteMessages(runCtx, msgIDs...)
+		})
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -130,8 +146,12 @@ func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// StartPeriodicTrashPurge schedules daily deletion of items in Virtual Trash older than 30 days.
+// StartPeriodicTrashPurge schedules daily deletion of items in Virtual Trash older than 30 days
+// and cleans up stale abandoned upload sessions older than 24 hours.
 func (s *Server) StartPeriodicTrashPurge(ctx context.Context) {
+	// Clean stale upload sessions once on startup
+	_, _ = s.getDB().PurgeStaleUploadSessions(time.Now().Add(-24 * time.Hour))
+
 	ticker := time.NewTicker(24 * time.Hour)
 	go func() {
 		for {
@@ -140,23 +160,27 @@ func (s *Server) StartPeriodicTrashPurge(ctx context.Context) {
 				ticker.Stop()
 				return
 			case <-ticker.C:
+				database := s.getDB()
+				_, _ = database.PurgeStaleUploadSessions(time.Now().Add(-24 * time.Hour))
+
 				cutoff := time.Now().Add(-30 * 24 * time.Hour)
-				expiredFiles, err := s.db.GetExpiredTrashFiles(cutoff)
-				if err == nil && len(expiredFiles) > 0 && s.tg != nil {
+				expiredFiles, err := database.GetExpiredTrashFiles(cutoff)
+				if err == nil && len(expiredFiles) > 0 {
 					var msgIDs []int
 					for _, f := range expiredFiles {
+						s.cache.Delete(f.ID)
 						if f.TelegramMessageID > 0 {
 							msgIDs = append(msgIDs, f.TelegramMessageID)
 						}
 					}
-					if len(msgIDs) > 0 {
+					if s.tg != nil && len(msgIDs) > 0 {
 						_ = s.tg.WithClient(ctx, func(runCtx context.Context) error {
 							_ = s.tg.EnsureStorageChannel(runCtx)
 							return s.tg.DeleteMessages(runCtx, msgIDs...)
 						})
 					}
 				}
-				count, purgeErr := s.db.PurgeExpiredTrash(cutoff)
+				count, purgeErr := database.PurgeExpiredTrash(cutoff)
 				if purgeErr != nil {
 					fmt.Printf("[Virtual Trash Purge] Error: %v\n", purgeErr)
 				} else if count > 0 {

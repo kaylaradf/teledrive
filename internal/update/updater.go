@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -155,8 +154,14 @@ func ApplyUpdate(downloadURL string) error {
 		tempBin += ".exe"
 	}
 
-	// Download archive to temp file
-	resp, err := http.Get(downloadURL)
+	// Download archive with explicit timeout and User-Agent
+	dlClient := &http.Client{Timeout: 5 * time.Minute}
+	req, err := http.NewRequest(http.MethodGet, downloadURL, nil)
+	if err != nil {
+		return fmt.Errorf("create download request: %w", err)
+	}
+	req.Header.Set("User-Agent", "TeleDrive-Updater/"+app.Version)
+	resp, err := dlClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("download failed: %w", err)
 	}
@@ -282,7 +287,7 @@ func extractZipBinary(zipPath, destPath string) error {
 	return fmt.Errorf("binary %q not found inside zip archive", targetName)
 }
 
-// RestartServer re-executes the current binary with the original arguments.
+// RestartServer restarts the updated TeleDrive binary cleanly without port conflicts.
 func RestartServer() error {
 	exePath, err := os.Executable()
 	if err != nil {
@@ -292,21 +297,5 @@ func RestartServer() error {
 	if err != nil {
 		return err
 	}
-
-	cmd := exec.Command(exePath, os.Args[1:]...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	cmd.Stdin = os.Stdin
-	cmd.Env = os.Environ()
-
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("failed to start updated process: %w", err)
-	}
-
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		os.Exit(0)
-	}()
-
-	return nil
+	return restartProcess(exePath)
 }

@@ -21,14 +21,17 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 		MimeType string  `json:"mime_type"`
 		FolderID *string `json:"folder_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" || body.Size <= 0 {
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" || body.Size < 0 {
 		http.Error(w, "invalid upload init payload", http.StatusBadRequest)
 		return
 	}
 
-	totalParts := int((body.Size + telegram.PartSize - 1) / telegram.PartSize)
-	if totalParts == 0 {
-		totalParts = 1
+	totalParts := 0
+	if body.Size > 0 {
+		totalParts = int((body.Size + telegram.PartSize - 1) / telegram.PartSize)
+		if totalParts == 0 {
+			totalParts = 1
+		}
 	}
 
 	tgFileID := telegram.GenerateRandomID()
@@ -72,6 +75,10 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 	session, err := database.GetUploadSession(sessionID)
 	if err != nil {
 		http.Error(w, "upload session not found", http.StatusNotFound)
+		return
+	}
+	if session.Size == 0 {
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 
@@ -143,11 +150,6 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
-	if s.tg == nil {
-		http.Error(w, "Telegram storage client is not connected", http.StatusServiceUnavailable)
-		return
-	}
-
 	var body struct {
 		SessionID string `json:"session_id"`
 	}
@@ -165,17 +167,26 @@ func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 
 	var msgID int
 	var docID, accessHash int64
-	err = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
-		if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
-			return err
+	isEncrypted := 1
+	if session.Size == 0 {
+		isEncrypted = 0
+	} else {
+		if s.tg == nil {
+			http.Error(w, "Telegram storage client is not connected", http.StatusServiceUnavailable)
+			return
 		}
-		var cErr error
-		msgID, docID, accessHash, cErr = s.tg.CompleteUpload(runCtx, session.TelegramFileID, session.TotalParts, session.Name, session.MimeType, s.limiter)
-		return cErr
-	})
-	if err != nil {
-		http.Error(w, fmt.Sprintf("finalize upload on Telegram: %v", err), http.StatusInternalServerError)
-		return
+		err = s.tg.WithClient(r.Context(), func(runCtx context.Context) error {
+			if err := s.tg.EnsureStorageChannel(runCtx); err != nil {
+				return err
+			}
+			var cErr error
+			msgID, docID, accessHash, cErr = s.tg.CompleteUpload(runCtx, session.TelegramFileID, session.TotalParts, session.Name, session.MimeType, s.limiter)
+			return cErr
+		})
+		if err != nil {
+			http.Error(w, fmt.Sprintf("finalize upload on Telegram: %v", err), http.StatusInternalServerError)
+			return
+		}
 	}
 
 	file, err := database.CreateFileWithID(
@@ -188,7 +199,7 @@ func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 		strconv.FormatInt(docID, 10),
 		strconv.FormatInt(accessHash, 10),
 		"",
-		1, // is_encrypted = 1
+		isEncrypted,
 	)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("save file metadata: %v", err), http.StatusInternalServerError)

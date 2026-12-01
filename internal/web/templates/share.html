@@ -153,12 +153,36 @@
                     .replace(/'/g, "&#039;");
             }
 
+            function escapeAttr(str) {
+                if (!str) return "";
+                return String(str)
+                    .replace(/\\/g, "\\\\")
+                    .replace(/'/g, "\\'")
+                    .replace(/\r/g, "")
+                    .replace(/\n/g, "\\n")
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;")
+                    .replace(/"/g, "&quot;");
+            }
+
             function formatBytes(bytes) {
                 if (!bytes || bytes === 0) return "0 B";
                 const k = 1024;
                 const sizes = ["B", "KB", "MB", "GB", "TB"];
                 const i = Math.floor(Math.log(bytes) / Math.log(k));
                 return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
+            }
+
+            function detectPreviewKind(mimeType, fileName) {
+                const m = (mimeType || "").toLowerCase();
+                const ext = (fileName || "").split(".").pop().toLowerCase();
+                if (m.startsWith("image/") || ["jpg", "jpeg", "png", "gif", "webp", "svg", "avif"].includes(ext)) return "image";
+                if (m.startsWith("video/") || ["mp4", "m4v", "mov", "webm", "mkv"].includes(ext)) return "video";
+                if (m.startsWith("audio/") || ["mp3", "m4a", "wav", "flac", "ogg", "aac"].includes(ext)) return "audio";
+                if (m === "application/pdf" || ext === "pdf") return "pdf";
+                if (m.startsWith("text/") || ["txt", "md", "json", "log", "yaml", "yml"].includes(ext)) return "text";
+                return null;
             }
 
             function openGuestPreview(fileId, fileName, mimeType) {
@@ -170,19 +194,19 @@
                 const dlUrl = `/s/${shareToken}/files/${encodeURIComponent(fileId)}/download`;
                 title.innerText = fileName;
                 dl.href = dlUrl;
-                mimeType = (mimeType || "").toLowerCase();
+                const kind = detectPreviewKind(mimeType, fileName);
 
-                if (mimeType.startsWith("image/")) {
+                if (kind === "image") {
                     body.innerHTML = `<img src="${streamUrl}" style="max-width: 100%; max-height: 62vh; object-fit: contain;" alt="${escapeHtml(fileName)}">`;
-                } else if (mimeType.startsWith("video/")) {
-                    body.innerHTML = `<video controls autoplay style="width: 100%; max-height: 62vh;"><source src="${streamUrl}" type="${escapeHtml(mimeType)}"></video>`;
-                } else if (mimeType.startsWith("audio/")) {
-                    body.innerHTML = `<audio controls autoplay style="width: 100%; max-width: 480px;"><source src="${streamUrl}" type="${escapeHtml(mimeType)}"></audio>`;
-                } else if (mimeType === "application/pdf") {
+                } else if (kind === "video") {
+                    body.innerHTML = `<video src="${streamUrl}" controls autoplay playsinline style="width: 100%; max-height: 62vh;"></video>`;
+                } else if (kind === "audio") {
+                    body.innerHTML = `<audio src="${streamUrl}" controls autoplay style="width: 100%; max-width: 480px;"></audio>`;
+                } else if (kind === "pdf") {
                     body.innerHTML = `<iframe src="${streamUrl}" style="width: 100%; height: 62vh; border: none;"></iframe>`;
                 } else {
                     body.innerHTML = `<pre class="code-preview">Loading preview...</pre>`;
-                    fetch(streamUrl).then(r => r.text()).then(t => {
+                    fetch(streamUrl).then(r => { if (!r.ok) throw new Error(); return r.text(); }).then(t => {
                         body.innerHTML = `<pre class="code-preview">${escapeHtml(t.slice(0, 100000))}</pre>`;
                     }).catch(() => {
                         body.innerHTML = `<p style="color: var(--danger);">Preview unavailable.</p>`;
@@ -218,7 +242,7 @@
                         bcrumb.innerHTML = data.breadcrumbs.map((c, idx) => {
                             const isLast = idx === data.breadcrumbs.length - 1;
                             if (isLast) return `<span style="font-weight: 500; color: var(--text-primary);">${escapeHtml(c.name)}</span>`;
-                            return `<span style="color: var(--accent); cursor: pointer;" onclick="loadFolder('${escapeHtml(c.id)}')">${escapeHtml(c.name)}</span> <span style="color: var(--text-muted);">&rsaquo;</span>`;
+                            return `<span style="color: var(--accent); cursor: pointer;" onclick="loadFolder('${escapeAttr(c.id)}')">${escapeHtml(c.name)}</span> <span style="color: var(--text-muted);">&rsaquo;</span>`;
                         }).join(" ");
                     }
 
@@ -232,7 +256,7 @@
                     let rows = "";
                     folders.forEach(f => {
                         rows += `
-                            <tr onclick="loadFolder('${escapeHtml(f.id)}')">
+                            <tr onclick="loadFolder('${escapeAttr(f.id)}')">
                                 <td>
                                     <div class="table-name-cell">
                                         <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
@@ -245,15 +269,14 @@
                     });
                     files.forEach(f => {
                         const safeName = escapeHtml(f.name);
-                        const safeMime = escapeHtml(f.mime_type || "");
-                        const previewable = /^(image|video|audio|text)\//.test(safeMime) || safeMime === "application/pdf";
+                        const previewable = detectPreviewKind(f.mime_type, f.name) !== null;
                         rows += `
                             <tr>
                                 <td><span class="table-name-text">${safeName}</span></td>
                                 <td class="tabular-nums" style="color: var(--text-muted);">${formatBytes(f.size)}</td>
                                 <td style="text-align: right;">
                                     <div style="display: inline-flex; gap: 6px;">
-                                        ${previewable ? `<button class="btn btn-tonal btn-sm" onclick="openGuestPreview('${escapeHtml(f.id)}', '${safeName}', '${safeMime}')">Preview</button>` : ""}
+                                        ${previewable ? `<button class="btn btn-tonal btn-sm" onclick="openGuestPreview('${escapeAttr(f.id)}', '${escapeAttr(f.name)}', '${escapeAttr(f.mime_type || "")}')">Preview</button>` : ""}
                                         <a href="/s/${shareToken}/files/${encodeURIComponent(f.id)}/download" class="btn btn-secondary btn-sm" download>Download</a>
                                     </div>
                                 </td>
@@ -291,13 +314,9 @@
 
             <div class="preview-stage">
                 {{if .IsVideo}}
-                <video controls autoplay style="width: 100%; max-height: 60vh; border-radius: var(--radius-sm); outline: none;">
-                    <source src="/s/{{.Token}}/stream" type="{{.MimeType}}">
-                </video>
+                <video src="/s/{{.Token}}/stream" controls autoplay playsinline style="width: 100%; max-height: 60vh; border-radius: var(--radius-sm); outline: none;"></video>
                 {{else if .IsAudio}}
-                <audio controls autoplay style="width: 100%; max-width: 480px;">
-                    <source src="/s/{{.Token}}/stream" type="{{.MimeType}}">
-                </audio>
+                <audio src="/s/{{.Token}}/stream" controls autoplay style="width: 100%; max-width: 480px;"></audio>
                 {{else if .IsImage}}
                 <img src="/s/{{.Token}}/stream" style="max-width: 100%; max-height: 60vh; object-fit: contain; border-radius: var(--radius-sm);" alt="{{.FileName}}">
                 {{else if .IsPDF}}
@@ -306,7 +325,7 @@
                 <pre class="code-preview" id="text-preview-content">Loading document...</pre>
                 <script>
                     fetch('/s/{{.Token}}/stream')
-                        .then(r => r.text())
+                        .then(r => { if (!r.ok) throw new Error(); return r.text(); })
                         .then(txt => { document.getElementById('text-preview-content').innerText = txt.slice(0, 100000); })
                         .catch(() => { document.getElementById('text-preview-content').innerText = 'Unable to load text preview.'; });
                 </script>
